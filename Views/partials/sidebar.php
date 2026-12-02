@@ -21,7 +21,7 @@ $isAiActive = in_array($currentController, ['aianalytics', 'aimodels', 'allinone
               ($currentController === 'product' && in_array($currentAction, ['bulkaiwriter', 'desccorrector']));
 
 $isMarketingActive = ($currentController === 'newsletter');
-$isSystemActive = in_array($currentController, ['setting', 'settings']) || ($currentController === 'chatbot' && $currentAction === 'settings');
+$isSystemActive = in_array($currentController, ['setting', 'settings', 'user', 'email']) || ($currentController === 'chatbot' && $currentAction === 'settings');
 
 $admin_name = $_SESSION['admin_username'] ?? 'Admin';
 $admin_initials = strtoupper(substr($admin_name, 0, 2));
@@ -625,6 +625,16 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                     <i class="fa-solid fa-chevron-right submenu-arrow"></i>
                 </a>
                 <ul class="submenu">
+                    <li class="<?php echo ($currentController === 'user') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=user">
+                            <i class="fa-solid fa-users-gear"></i> Admin Users
+                        </a>
+                    </li>
+                    <li class="<?php echo ($currentController === 'email') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=email">
+                            <i class="fa-solid fa-envelope-circle-check"></i> Email &amp; Alerts
+                        </a>
+                    </li>
                     <li class="<?php echo (in_array($currentController, ['setting', 'settings']) && in_array($currentAction, ['aiwriter', 'index', ''])) ? 'active' : ''; ?>">
                         <a href="index.php?controller=setting&action=aiwriter">
                             <i class="fa-solid fa-wand-magic-sparkles"></i> AI Writer Settings
