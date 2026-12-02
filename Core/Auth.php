@@ -38,6 +38,22 @@ class Auth {
                  ADD COLUMN active_login_at DATETIME NULL AFTER active_device"
             );
         }
+
+        $roleCheck = @mysqli_query($db, "SHOW COLUMNS FROM admin_users LIKE 'role'");
+        if ($roleCheck && mysqli_num_rows($roleCheck) === 0) {
+            @mysqli_query(
+                $db,
+                "ALTER TABLE admin_users
+                 ADD COLUMN role VARCHAR(32) NOT NULL DEFAULT 'editor' AFTER email,
+                 ADD COLUMN permissions TEXT NULL AFTER role,
+                 ADD COLUMN email_verified TINYINT(1) NOT NULL DEFAULT 0 AFTER status,
+                 ADD COLUMN verification_token VARCHAR(64) NULL AFTER email_verified,
+                 ADD COLUMN verification_otp VARCHAR(10) NULL AFTER verification_token,
+                 ADD COLUMN verification_expires_at DATETIME NULL AFTER verification_otp"
+            );
+            // Preserve access for pre-existing admin account(s)
+            @mysqli_query($db, "UPDATE admin_users SET role = 'administrator', email_verified = 1 WHERE username = 'admin' OR id = 1");
+        }
     }
 
     public static function getClientIp(): string {
@@ -140,7 +156,7 @@ class Auth {
         if ($db) {
             self::ensureSecurityColumns($db);
             $userId = (int)$payload['sub'];
-            $stmt = $db->prepare("SELECT id, username, email, status, active_jti FROM admin_users WHERE id = ? LIMIT 1");
+            $stmt = $db->prepare("SELECT id, username, email, role, permissions, status, email_verified, active_jti FROM admin_users WHERE id = ? LIMIT 1");
             if ($stmt) {
                 $stmt->bind_param('i', $userId);
                 $stmt->execute();
@@ -148,7 +164,7 @@ class Auth {
                 $row = $res ? $res->fetch_assoc() : null;
                 $stmt->close();
 
-                if (!$row || $row['status'] !== 'active') {
+                if (!$row || $row['status'] !== 'active' || (int)($row['email_verified'] ?? 0) !== 1) {
                     self::clearLocalSessionAndCookie();
                     return false;
                 }
@@ -158,18 +174,26 @@ class Auth {
                     self::clearLocalSessionAndCookie();
                     return false;
                 }
+
+                $_SESSION['admin_role']        = $row['role'] ?? 'editor';
+                $_SESSION['admin_permissions'] = Permissions::resolveUserCapabilities(
+                    $_SESSION['admin_role'],
+                    $row['permissions'] ?? null
+                );
             }
         }
 
         // Hydrate PHP session if missing (e.g. valid JWT cookie)
         if (empty($_SESSION['admin_logged_in'])) {
-            $_SESSION['admin_logged_in'] = true;
-            $_SESSION['admin_id']        = (int)$payload['sub'];
-            $_SESSION['admin_username']  = $payload['username'] ?? '';
-            $_SESSION['admin_email']     = $payload['email'] ?? '';
-            $_SESSION['admin_jti']       = $payload['jti'];
-            $_SESSION['admin_jwt']       = $token;
-            $_SESSION['admin_login_at']  = $payload['iat'] ?? time();
+            $_SESSION['admin_logged_in']   = true;
+            $_SESSION['admin_id']          = (int)$payload['sub'];
+            $_SESSION['admin_username']    = $payload['username'] ?? '';
+            $_SESSION['admin_email']       = $payload['email'] ?? '';
+            $_SESSION['admin_role']        = $_SESSION['admin_role'] ?? ($payload['role'] ?? 'editor');
+            $_SESSION['admin_permissions'] = $_SESSION['admin_permissions'] ?? ($payload['permissions'] ?? Permissions::getRoleCapabilities($_SESSION['admin_role']));
+            $_SESSION['admin_jti']         = $payload['jti'];
+            $_SESSION['admin_jwt']         = $token;
+            $_SESSION['admin_login_at']    = $payload['iat'] ?? time();
         }
 
         return true;
@@ -182,11 +206,32 @@ class Auth {
         self::startSession();
         if (!self::isLoggedIn()) return null;
         return [
-            'id'       => $_SESSION['admin_id'] ?? null,
-            'username' => $_SESSION['admin_username'] ?? null,
-            'email'    => $_SESSION['admin_email'] ?? null,
-            'jti'      => $_SESSION['admin_jti'] ?? null,
+            'id'          => $_SESSION['admin_id'] ?? null,
+            'username'    => $_SESSION['admin_username'] ?? null,
+            'email'       => $_SESSION['admin_email'] ?? null,
+            'role'        => $_SESSION['admin_role'] ?? 'editor',
+            'permissions' => $_SESSION['admin_permissions'] ?? [],
+            'jti'         => $_SESSION['admin_jti'] ?? null,
         ];
+    }
+
+    public static function hasPermission(string $capability): bool {
+        self::startSession();
+        if (!self::isLoggedIn()) return false;
+        $role = $_SESSION['admin_role'] ?? 'editor';
+        if ($role === 'administrator') return true;
+        $perms = $_SESSION['admin_permissions'] ?? [];
+        return in_array($capability, $perms, true);
+    }
+
+    public static function requirePermission(string $capability): void {
+        self::requireLogin();
+        if (!self::hasPermission($capability)) {
+            http_response_code(403);
+            $safeCap = htmlspecialchars($capability, ENT_QUOTES, 'UTF-8');
+            echo '<!DOCTYPE html><html><head><title>403 Forbidden</title></head><body style="font-family:Inter,sans-serif;background:#f8fafc;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;"><div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:32px;max-width:420px;text-align:center;"><h2 style="margin:0 0 8px;color:#0f172a;">Access Denied</h2><p style="margin:0 0 20px;color:#64748b;font-size:14px;">Your role does not have permission (<code>' . $safeCap . '</code>) to access this module.</p><a href="index.php" style="display:inline-block;background:#0f172a;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:600;">Back to Dashboard</a></div></body></html>';
+            exit;
+        }
     }
 
     /**
@@ -197,20 +242,23 @@ class Auth {
         self::startSession();
         session_regenerate_id(true);
 
-        $jti       = bin2hex(random_bytes(16));
-        $sessionId = session_id();
-        $ip        = self::getClientIp();
-        $device    = self::getDeviceSummary();
-        $now       = time();
+        $jti         = bin2hex(random_bytes(16));
+        $sessionId   = session_id();
+        $ip          = self::getClientIp();
+        $device      = self::getDeviceSummary();
+        $now         = time();
+        $role        = $user['role'] ?? 'editor';
+        $permissions = Permissions::resolveUserCapabilities($role, $user['permissions'] ?? null);
 
         $jwt = JwtService::encode([
-            'sub'      => (int)$user['id'],
-            'username' => $user['username'],
-            'email'    => $user['email'] ?? '',
-            'role'     => 'admin',
-            'jti'      => $jti,
-            'iat'      => $now,
-            'exp'      => $now + self::TOKEN_TTL,
+            'sub'         => (int)$user['id'],
+            'username'    => $user['username'],
+            'email'       => $user['email'] ?? '',
+            'role'        => $role,
+            'permissions' => $permissions,
+            'jti'         => $jti,
+            'iat'         => $now,
+            'exp'         => $now + self::TOKEN_TTL,
         ], self::TOKEN_TTL);
 
         $dbConn = $db ?: Database::getConnection('con');
@@ -229,13 +277,15 @@ class Auth {
             }
         }
 
-        $_SESSION['admin_logged_in'] = true;
-        $_SESSION['admin_id']        = (int)$user['id'];
-        $_SESSION['admin_username']  = $user['username'];
-        $_SESSION['admin_email']     = $user['email'] ?? '';
-        $_SESSION['admin_jti']       = $jti;
-        $_SESSION['admin_jwt']       = $jwt;
-        $_SESSION['admin_login_at']  = $now;
+        $_SESSION['admin_logged_in']   = true;
+        $_SESSION['admin_id']          = (int)$user['id'];
+        $_SESSION['admin_username']    = $user['username'];
+        $_SESSION['admin_email']       = $user['email'] ?? '';
+        $_SESSION['admin_role']        = $role;
+        $_SESSION['admin_permissions'] = $permissions;
+        $_SESSION['admin_jti']         = $jti;
+        $_SESSION['admin_jwt']         = $jwt;
+        $_SESSION['admin_login_at']    = $now;
 
         self::setJwtCookie($jwt, $now + self::TOKEN_TTL);
 

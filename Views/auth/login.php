@@ -253,9 +253,18 @@
 
                 <!-- Error Message -->
                 <?php if (!empty($error)): ?>
-                <div class="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center gap-2" id="error-box">
-                    <span class="material-symbols-outlined text-[18px] text-red-500">error</span>
-                    <span class="text-sm text-red-400"><?php echo htmlspecialchars($error); ?></span>
+                <div class="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-sm text-red-400" id="error-box">
+                    <div class="flex items-center gap-2">
+                        <span class="material-symbols-outlined text-[18px] text-red-500">error</span>
+                        <span><?php echo htmlspecialchars($error); ?></span>
+                    </div>
+                    <?php if (!empty($unverifiedUsername)): ?>
+                        <div class="mt-2 pl-6">
+                            <a href="index.php?controller=auth&action=verifyEmail&username=<?php echo urlencode($unverifiedUsername); ?>" class="text-xs font-semibold text-amber-300 underline hover:text-amber-200">
+                                Verify Email with OTP →
+                            </a>
+                        </div>
+                    <?php endif; ?>
                 </div>
                 <?php endif; ?>
 

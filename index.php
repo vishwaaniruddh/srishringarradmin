@@ -56,9 +56,13 @@ $actionName = isset($_GET['action']) ? $_GET['action'] : 'index';
 // Controllers that DON'T require authentication
 $publicControllers = ['Auth'];
 
-// Enforce authentication for all non-public controllers
+// Enforce authentication & role permissions for all non-public controllers
 if (!in_array($controllerName, $publicControllers)) {
     \Core\Auth::requireLogin();
+    $requiredCap = \Core\Permissions::requiredCapabilityForRoute($controllerName, $actionName);
+    if ($requiredCap !== null) {
+        \Core\Auth::requirePermission($requiredCap);
+    }
 }
 
 // Track administrative activity

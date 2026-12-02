@@ -110,6 +110,50 @@ class EmailHook {
         return $sentAny;
     }
 
+    /**
+     * Send email verification (6-digit OTP + one-click link) when a new admin user is created.
+     */
+    public static function sendUserVerificationEmail(array $user, string $otp, string $verifyUrl): bool {
+        $to = trim((string)($user['email'] ?? ''));
+        if (!$to || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+
+        $settings = [];
+        try {
+            $model = new EmailModel();
+            $settings = $model->getSettings();
+        } catch (\Throwable $e) {}
+
+        $username = htmlspecialchars((string)($user['username'] ?? ''), ENT_QUOTES, 'UTF-8');
+        $roleLabel = htmlspecialchars(Permissions::getRoleLabel((string)($user['role'] ?? 'editor')), ENT_QUOTES, 'UTF-8');
+        $safeOtp = htmlspecialchars($otp, ENT_QUOTES, 'UTF-8');
+        $safeUrl = htmlspecialchars($verifyUrl, ENT_QUOTES, 'UTF-8');
+
+        $subject = 'Verify Your Admin Account - Sri Shringarr';
+        $htmlBody = "
+        <div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #ffffff;\">
+            <div style=\"background: #0f172a; color: #ffffff; padding: 20px 24px;\">
+                <h2 style=\"margin: 0; font-size: 18px; font-weight: 700;\">Verify Your Admin Email</h2>
+                <p style=\"margin: 4px 0 0; font-size: 12px; color: #94a3b8;\">Sri Shringarr Fashion Studio — Admin Access</p>
+            </div>
+            <div style=\"padding: 24px; color: #1e293b; font-size: 14px; line-height: 1.6;\">
+                <p style=\"margin-top: 0;\">Hello <strong>{$username}</strong>,</p>
+                <p>An admin account has been created for you with the role <strong>{$roleLabel}</strong>. Before you can sign in, please verify your email address using either the OTP code or the verification button below:</p>
+                <div style=\"margin: 20px 0; padding: 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; text-align: center;\">
+                    <div style=\"font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b; font-weight: 700;\">Verification OTP</div>
+                    <div style=\"font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #0f172a; margin-top: 6px; font-family: monospace;\">{$safeOtp}</div>
+                </div>
+                <div style=\"text-align: center; margin: 22px 0;\">
+                    <a href=\"{$safeUrl}\" style=\"display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; font-size: 13px;\">Verify Email &amp; Activate Account</a>
+                </div>
+                <p style=\"margin-bottom: 0; font-size: 12px; color: #64748b;\">This OTP and verification link will expire in 24 hours.</p>
+            </div>
+        </div>";
+
+        return self::sendEmail($to, $subject, $htmlBody, $settings);
+    }
+
     private static function getActiveSmtpConfig(array $settings = []): array {
         if (!empty($settings['smtp_host']) && !empty($settings['smtp_user'])) {
             return [

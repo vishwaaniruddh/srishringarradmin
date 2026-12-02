@@ -24,6 +24,7 @@ $isMarketingActive = ($currentController === 'newsletter');
 $isSystemActive = in_array($currentController, ['setting', 'settings', 'user', 'email']) || ($currentController === 'chatbot' && $currentAction === 'settings');
 
 $admin_name = $_SESSION['admin_username'] ?? 'Admin';
+$admin_role_label = \Core\Permissions::getRoleLabel($_SESSION['admin_role'] ?? 'administrator');
 $admin_initials = strtoupper(substr($admin_name, 0, 2));
 ?>
 <style>
@@ -625,11 +626,14 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                     <i class="fa-solid fa-chevron-right submenu-arrow"></i>
                 </a>
                 <ul class="submenu">
+                    <?php if (\Core\Auth::hasPermission('manage_users')): ?>
                     <li class="<?php echo ($currentController === 'user') ? 'active' : ''; ?>">
                         <a href="index.php?controller=user">
                             <i class="fa-solid fa-users-gear"></i> Admin Users
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (\Core\Auth::hasPermission('manage_settings')): ?>
                     <li class="<?php echo ($currentController === 'email') ? 'active' : ''; ?>">
                         <a href="index.php?controller=email">
                             <i class="fa-solid fa-envelope-circle-check"></i> Email &amp; Alerts
@@ -645,6 +649,7 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                             <i class="fa-solid fa-robot"></i> Chatbot Settings
                         </a>
                     </li>
+                    <?php endif; ?>
                 </ul>
             </li>
         </ul>
@@ -658,7 +663,7 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
             </div>
             <div class="user-meta">
                 <span class="user-name"><?php echo htmlspecialchars(ucfirst($admin_name)); ?></span>
-                <span class="user-role">Administrator</span>
+                <span class="user-role"><?php echo htmlspecialchars($admin_role_label); ?></span>
             </div>
         </div>
         <a href="index.php?controller=auth&action=logout" class="sidebar-logout-btn" title="Log Out">
