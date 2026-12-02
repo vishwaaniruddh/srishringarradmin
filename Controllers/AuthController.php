@@ -12,7 +12,7 @@ class AuthController extends Controller {
      * Show the login page and handle JWT + single-device + email-verified authentication.
      */
     public function login() {
-        if (Auth::isLoggedIn()) {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' && Auth::isLoggedIn()) {
             $this->redirect('index.php');
             return;
         }

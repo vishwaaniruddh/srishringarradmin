@@ -90,12 +90,12 @@ class Auth {
         if ($authHeader && preg_match('/^Bearer\s+(.+)$/i', trim($authHeader), $m)) {
             return trim($m[1]);
         }
-        if (!empty($_COOKIE[self::COOKIE_NAME])) {
-            return trim($_COOKIE[self::COOKIE_NAME]);
-        }
         self::startSession();
         if (!empty($_SESSION['admin_jwt'])) {
             return trim($_SESSION['admin_jwt']);
+        }
+        if (!empty($_COOKIE[self::COOKIE_NAME])) {
+            return trim($_COOKIE[self::COOKIE_NAME]);
         }
         return null;
     }
@@ -110,6 +110,18 @@ class Auth {
 
         $host = strtolower(explode(':', $_SERVER['HTTP_HOST'] ?? '')[0]);
         $cookieDomain = (str_ends_with($host, 'srishringarr.com')) ? '.srishringarr.com' : '';
+
+        // Prevent duplicate host-only + domain cookies from conflicting in browser
+        if ($cookieDomain !== '') {
+            setcookie(self::COOKIE_NAME, '', [
+                'expires'  => time() - 42000,
+                'path'     => '/',
+                'domain'   => '',
+                'secure'   => $isHttps,
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
+        }
 
         setcookie(self::COOKIE_NAME, $jwt, [
             'expires'  => $expiresAt,
