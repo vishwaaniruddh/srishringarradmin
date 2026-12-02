@@ -108,10 +108,13 @@ class Auth {
             || (($_SERVER['SERVER_PORT'] ?? null) == 443)
             || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
 
+        $host = strtolower(explode(':', $_SERVER['HTTP_HOST'] ?? '')[0]);
+        $cookieDomain = (str_ends_with($host, 'srishringarr.com')) ? '.srishringarr.com' : '';
+
         setcookie(self::COOKIE_NAME, $jwt, [
             'expires'  => $expiresAt,
             'path'     => '/',
-            'domain'   => '',
+            'domain'   => $cookieDomain,
             'secure'   => $isHttps,
             'httponly' => true,
             'samesite' => 'Lax',
