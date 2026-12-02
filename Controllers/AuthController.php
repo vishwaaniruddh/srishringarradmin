@@ -4,20 +4,25 @@ namespace Controllers;
 use Core\Controller;
 use Core\Auth;
 use Core\Database;
+use Core\EmailHook;
 
 class AuthController extends Controller {
 
     /**
-     * Show the login page.
+     * Show the login page and handle JWT + single-device authentication.
      */
     public function login() {
-        // If already logged in, redirect to dashboard
+        // If already logged in, redirect to dashboard (or return_url)
         if (Auth::isLoggedIn()) {
             $this->redirect('index.php');
             return;
         }
 
         $error = '';
+        $notice = '';
+        if (($_GET['reason'] ?? '') === 'session_replaced') {
+            $notice = 'You were signed out because this account was logged in from another device.';
+        }
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $username = trim($_POST['username'] ?? '');
@@ -30,6 +35,7 @@ class AuthController extends Controller {
                 if (!$db) {
                     $error = 'Database connection failed. Please try again.';
                 } else {
+                    Auth::ensureSecurityColumns($db);
                     $stmt = $db->prepare("SELECT id, username, password, email, status FROM admin_users WHERE username = ? LIMIT 1");
                     $stmt->bind_param('s', $username);
                     $stmt->execute();
@@ -44,14 +50,18 @@ class AuthController extends Controller {
                     } elseif (!password_verify($password, $user['password'])) {
                         $error = 'Invalid username or password.';
                     } else {
-                        // Success — update last_login timestamp
-                        $updateStmt = $db->prepare("UPDATE admin_users SET last_login = NOW() WHERE id = ?");
-                        $updateStmt->bind_param('i', $user['id']);
-                        $updateStmt->execute();
-                        $updateStmt->close();
+                        // Single-device login + JWT issuance
+                        Auth::login($user, $db);
 
-                        // Set session
-                        Auth::login($user);
+                        // Send admin login email alert notification (non-blocking / safe)
+                        try {
+                            EmailHook::sendAdminLoginAlert($user, [
+                                'ip'     => Auth::getClientIp(),
+                                'device' => Auth::getDeviceSummary(),
+                            ]);
+                        } catch (\Throwable $mailErr) {
+                            error_log("Admin login alert mail error: " . $mailErr->getMessage());
+                        }
 
                         // Redirect to dashboard
                         $this->redirect('index.php');
@@ -61,11 +71,11 @@ class AuthController extends Controller {
             }
         }
 
-        $this->view('auth/login', ['error' => $error]);
+        $this->view('auth/login', ['error' => $error, 'notice' => $notice]);
     }
 
     /**
-     * Log the user out.
+     * Log the user out and invalidate single-device JWT session.
      */
     public function logout() {
         Auth::logout();

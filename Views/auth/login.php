@@ -243,6 +243,14 @@
                     <p class="text-sm text-zinc-500 mt-1">Sign in to your admin account</p>
                 </div>
 
+                <!-- Session Replaced Notice -->
+                <?php if (!empty($notice)): ?>
+                <div class="mb-4 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center gap-2" id="notice-box">
+                    <span class="material-symbols-outlined text-[18px] text-amber-400">devices</span>
+                    <span class="text-sm text-amber-300"><?php echo htmlspecialchars($notice); ?></span>
+                </div>
+                <?php endif; ?>
+
                 <!-- Error Message -->
                 <?php if (!empty($error)): ?>
                 <div class="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center gap-2" id="error-box">

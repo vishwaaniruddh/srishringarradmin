@@ -85,6 +85,18 @@
                             </div>
                         </div>
                         <div class="p-8 space-y-8">
+                            <!-- Admin Login Alert Notification -->
+                            <div class="flex items-start justify-between gap-8 p-6 bg-gray-50 rounded-2xl">
+                                <div class="space-y-1 flex-1">
+                                    <h4 class="font-bold text-gray-800">Admin Login Security Alert</h4>
+                                    <p class="text-xs text-gray-500">Sends an email notification with IP &amp; device info whenever an admin logs in. Separate multiple emails with commas.</p>
+                                    <div class="mt-4">
+                                        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Alert Recipient Email(s)</label>
+                                        <input type="text" name="settings[admin_login_alert_email]" value="<?php echo htmlspecialchars($settings['admin_login_alert_email'] ?? ''); ?>" placeholder="admin@srishringarr.com, owner@gmail.com" class="w-full mt-1 bg-white border-gray-100 rounded-lg px-3 py-2 text-sm focus:ring-primary">
+                                    </div>
+                                </div>
+                            </div>
+
                             <!-- New Order Hook -->
                             <div class="flex items-start justify-between gap-8 p-6 bg-gray-50 rounded-2xl">
                                 <div class="space-y-1">

@@ -23,28 +23,177 @@ class EmailHook {
 
         // Replace placeholders in subject
         foreach ($data as $key => $value) {
-            $subject = str_replace('{' . $key . '}', $value, $subject);
+            $subject = str_replace('{' . $key . '}', (string)$value, $subject);
         }
 
         $to = $data['email'] ?? '';
         if (!$to) return false;
 
-        // In a real implementation, you would use PHPMailer with the SMTP settings here
-        // For now, we'll log the attempt
-        return self::sendEmail($to, $subject, $settings);
+        $body = $data['body'] ?? "<p>$subject</p>";
+        return self::sendEmail($to, $subject, $body, $settings);
     }
 
-    private static function sendEmail($to, $subject, $settings) {
-        // Here we would integrate PHPMailer
-        // $mail = new \PHPMailer\PHPMailer\PHPMailer();
-        // $mail->isSMTP();
-        // $mail->Host = $settings['smtp_host'];
-        // $mail->SMTPAuth = true;
-        // $mail->Username = $settings['smtp_user'];
-        // $mail->Password = $settings['smtp_pass'];
-        // ...
+    /**
+     * Send an email alert whenever an admin logs into new_admin.
+     */
+    public static function sendAdminLoginAlert(array $user, array $meta = []): bool {
+        $username = $user['username'] ?? 'admin';
+        $ip       = $meta['ip'] ?? Auth::getClientIp();
+        $device   = $meta['device'] ?? Auth::getDeviceSummary();
+        $time     = date('d M Y, h:i:s A') . ' IST';
 
-        // For this task, we have established the HOOK point.
-        return true;
+        $settings = [];
+        try {
+            $model = new EmailModel();
+            $settings = $model->getSettings();
+        } catch (\Throwable $e) {
+            // email_settings table may not exist yet; continue with smtp_configs
+        }
+
+        // Collect recipient addresses
+        $recipients = [];
+        if (!empty($settings['admin_login_alert_email'])) {
+            foreach (explode(',', $settings['admin_login_alert_email']) as $addr) {
+                $addr = trim($addr);
+                if (filter_var($addr, FILTER_VALIDATE_EMAIL)) {
+                    $recipients[] = $addr;
+                }
+            }
+        }
+        $userEmail = trim((string)($user['email'] ?? ''));
+        if ($userEmail && filter_var($userEmail, FILTER_VALIDATE_EMAIL) && !str_ends_with(strtolower($userEmail), '@example.com')) {
+            $recipients[] = $userEmail;
+        }
+
+        // Fallback to active SMTP sender or studio owner emails if no valid recipient configured
+        $smtpConfig = self::getActiveSmtpConfig($settings);
+        if (empty($recipients) && !empty($smtpConfig['from_email']) && filter_var($smtpConfig['from_email'], FILTER_VALIDATE_EMAIL)) {
+            $recipients[] = $smtpConfig['from_email'];
+        }
+        $recipients = array_values(array_unique($recipients));
+
+        if (empty($recipients)) {
+            self::logAlert("Skipped login alert for [$username]: no valid recipient email configured.");
+            return false;
+        }
+
+        $subject = "Security Alert: Admin Login ($username) - Sri Shringarr";
+        $safeUser   = htmlspecialchars($username, ENT_QUOTES, 'UTF-8');
+        $safeIp     = htmlspecialchars($ip, ENT_QUOTES, 'UTF-8');
+        $safeDevice = htmlspecialchars($device, ENT_QUOTES, 'UTF-8');
+        $safeTime   = htmlspecialchars($time, ENT_QUOTES, 'UTF-8');
+
+        $htmlBody = "
+        <div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #ffffff;\">
+            <div style=\"background: #0f172a; color: #ffffff; padding: 20px 24px;\">
+                <h2 style=\"margin: 0; font-size: 18px; font-weight: 700;\">Admin Login Notification</h2>
+                <p style=\"margin: 4px 0 0; font-size: 12px; color: #94a3b8;\">Sri Shringarr Fashion Studio — Admin Security</p>
+            </div>
+            <div style=\"padding: 24px; color: #1e293b; font-size: 14px; line-height: 1.6;\">
+                <p style=\"margin-top: 0;\">A new sign-in to the <strong>new_admin</strong> panel was detected for account <strong>{$safeUser}</strong>.</p>
+                <table style=\"width: 100%; border-collapse: collapse; margin: 16px 0; background: #f8fafc; border-radius: 8px; overflow: hidden;\">
+                    <tr><td style=\"padding: 10px 14px; font-weight: 600; color: #475569; border-bottom: 1px solid #e2e8f0; width: 130px;\">Account</td><td style=\"padding: 10px 14px; border-bottom: 1px solid #e2e8f0;\">{$safeUser}</td></tr>
+                    <tr><td style=\"padding: 10px 14px; font-weight: 600; color: #475569; border-bottom: 1px solid #e2e8f0;\">Time</td><td style=\"padding: 10px 14px; border-bottom: 1px solid #e2e8f0;\">{$safeTime}</td></tr>
+                    <tr><td style=\"padding: 10px 14px; font-weight: 600; color: #475569; border-bottom: 1px solid #e2e8f0;\">IP Address</td><td style=\"padding: 10px 14px; border-bottom: 1px solid #e2e8f0;\">{$safeIp}</td></tr>
+                    <tr><td style=\"padding: 10px 14px; font-weight: 600; color: #475569;\">Device / Browser</td><td style=\"padding: 10px 14px; font-size: 12px; color: #475569; word-break: break-word;\">{$safeDevice}</td></tr>
+                </table>
+                <p style=\"margin-bottom: 0; font-size: 12px; color: #64748b;\">Note: Single-device security is active — any previous active session on another device for this account has been automatically signed out.</p>
+            </div>
+        </div>";
+
+        $sentAny = false;
+        foreach ($recipients as $to) {
+            if (self::sendEmail($to, $subject, $htmlBody, $settings, $smtpConfig)) {
+                $sentAny = true;
+            }
+        }
+        return $sentAny;
+    }
+
+    private static function getActiveSmtpConfig(array $settings = []): array {
+        if (!empty($settings['smtp_host']) && !empty($settings['smtp_user'])) {
+            return [
+                'smtp_host'  => $settings['smtp_host'],
+                'smtp_port'  => (int)($settings['smtp_port'] ?? 587),
+                'smtp_user'  => $settings['smtp_user'],
+                'smtp_pass'  => $settings['smtp_pass'] ?? '',
+                'smtp_enc'   => $settings['smtp_enc'] ?? 'tls',
+                'from_email' => $settings['smtp_user'],
+                'from_name'  => $settings['from_name'] ?? 'Sri Shringarr Admin',
+            ];
+        }
+
+        $db = Database::getConnection('con');
+        if ($db) {
+            $res = @mysqli_query($db, "SELECT * FROM smtp_configs WHERE is_active = 1 LIMIT 1");
+            if ($res && $row = mysqli_fetch_assoc($res)) {
+                return [
+                    'smtp_host'  => $row['smtp_host'],
+                    'smtp_port'  => (int)($row['smtp_port'] ?? 587),
+                    'smtp_user'  => $row['smtp_user'],
+                    'smtp_pass'  => $row['smtp_pass'],
+                    'smtp_enc'   => ((int)$row['smtp_port'] === 465) ? 'ssl' : 'tls',
+                    'from_email' => $row['from_email'] ?? $row['smtp_user'],
+                    'from_name'  => $row['from_name'] ?? 'Sri Shringarr Admin',
+                ];
+            }
+        }
+
+        return [];
+    }
+
+    private static function sendEmail(string $to, string $subject, string $htmlBody, array $settings = [], array $smtpConfig = []): bool {
+        if (empty($smtpConfig)) {
+            $smtpConfig = self::getActiveSmtpConfig($settings);
+        }
+
+        $apiAutoload = __DIR__ . '/../../API/vendor/autoload.php';
+        if (file_exists($apiAutoload) && !empty($smtpConfig['smtp_host'])) {
+            require_once $apiAutoload;
+            if (class_exists('\PHPMailer\PHPMailer\PHPMailer')) {
+                try {
+                    $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
+                    $mail->isSMTP();
+                    $mail->CharSet    = 'UTF-8';
+                    $mail->Timeout    = 5;
+                    $mail->Host       = $smtpConfig['smtp_host'];
+                    $mail->SMTPAuth   = true;
+                    $mail->Username   = $smtpConfig['smtp_user'];
+                    $mail->Password   = $smtpConfig['smtp_pass'];
+                    $port             = (int)($smtpConfig['smtp_port'] ?? 587);
+                    $enc              = strtolower((string)($smtpConfig['smtp_enc'] ?? 'tls'));
+                    if ($enc === 'ssl' || $port === 465) {
+                        $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS;
+                    } elseif ($enc === 'tls') {
+                        $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
+                    }
+                    $mail->Port = $port;
+                    $mail->setFrom($smtpConfig['from_email'], $smtpConfig['from_name'] ?? 'Sri Shringarr Admin');
+                    $mail->addAddress($to);
+                    $mail->isHTML(true);
+                    $mail->Subject = $subject;
+                    $mail->Body    = $htmlBody;
+                    $mail->AltBody = strip_tags($htmlBody);
+                    $mail->send();
+                    self::logAlert("Sent login alert to [$to]");
+                    return true;
+                } catch (\Throwable $e) {
+                    self::logAlert("PHPMailer failed for [$to]: " . $e->getMessage());
+                    return false;
+                }
+            }
+        }
+
+        self::logAlert("PHPMailer/SMTP unavailable for [$to]");
+        return false;
+    }
+
+    private static function logAlert(string $message): void {
+        $logDir = __DIR__ . '/../Logs';
+        if (!is_dir($logDir)) {
+            @mkdir($logDir, 0755, true);
+        }
+        $line = '[' . date('Y-m-d H:i:s') . '] ' . $message . PHP_EOL;
+        @file_put_contents($logDir . '/login_alerts.log', $line, FILE_APPEND);
     }
 }

@@ -781,6 +781,12 @@
                                 <i class="fas fa-arrow-left"></i>
                                 <span class="hidden sm:inline">Products</span>
                             </a>
+                            <?php if (!empty($returnUrl)): ?>
+                            <a href="<?php echo htmlspecialchars($returnUrl, ENT_QUOTES, 'UTF-8'); ?>" class="btn-back-link" title="Back to Storefront">
+                                <i class="fas fa-store"></i>
+                                <span class="hidden sm:inline">Storefront</span>
+                            </a>
+                            <?php endif; ?>
                             <div class="h-4 w-px bg-slate-200 hidden sm:block"></div>
                             <div class="flex items-center gap-1.5 flex-wrap">
                                 <span class="sku-pill"><?php echo htmlspecialchars($product['code']); ?></span>
@@ -826,6 +832,9 @@
                         <input type="hidden" name="id" value="<?php echo $product['id']; ?>">
                         <input type="hidden" name="type" id="product_type" value="<?php echo $type; ?>">
                         <input type="hidden" name="code" value="<?php echo htmlspecialchars($product['code']); ?>">
+                        <?php if (!empty($returnUrl)): ?>
+                        <input type="hidden" name="return_url" value="<?php echo htmlspecialchars($returnUrl, ENT_QUOTES, 'UTF-8'); ?>">
+                        <?php endif; ?>
 
                         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                             

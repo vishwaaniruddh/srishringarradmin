@@ -222,6 +222,7 @@ trait ProductCrudTrait {
         $availableColors = $productModel->getAvailableColors();
         
         $isSyncApplicable = ProductSyncService::isCategoryEnabled($type, $product);
+        $returnUrl = self::sanitizeReturnUrl((string)($_GET['return_url'] ?? ''));
 
         $this->view('products/edit', [
             'product' => $product,
@@ -232,8 +233,37 @@ trait ProductCrudTrait {
             'allCategoriesTree' => $allCategoriesTree,
             'assignedCategories' => $assignedCategories,
             'availableColors' => $availableColors,
-            'isSyncApplicable' => $isSyncApplicable
+            'isSyncApplicable' => $isSyncApplicable,
+            'returnUrl' => $returnUrl
         ]);
+    }
+
+    /**
+     * Validate return_url to prevent open-redirect vulnerabilities while supporting
+     * local dev (localhost / 127.0.0.1) and production (srishringarr.com) storefront URLs.
+     */
+    private static function sanitizeReturnUrl(string $url): string {
+        $url = trim($url);
+        if ($url === '') return '';
+        if (str_starts_with($url, '/') && !str_starts_with($url, '//')) {
+            return $url;
+        }
+        $parsed = @parse_url($url);
+        if (!$parsed || empty($parsed['scheme']) || empty($parsed['host'])) {
+            return '';
+        }
+        $scheme = strtolower($parsed['scheme']);
+        $host = strtolower($parsed['host']);
+        if (!in_array($scheme, ['http', 'https'], true)) {
+            return '';
+        }
+        $allowedHosts = ['localhost', '127.0.0.1', 'srishringarr.com', 'www.srishringarr.com'];
+        $currentHost = strtolower(explode(':', $_SERVER['HTTP_HOST'] ?? '')[0]);
+        if ($currentHost) $allowedHosts[] = $currentHost;
+        if (!in_array($host, $allowedHosts, true)) {
+            return '';
+        }
+        return $url;
     }
 
     public function update() {
@@ -242,6 +272,7 @@ trait ProductCrudTrait {
         $id = (int)$_POST['id'];
         $type = $_POST['type'] ?? 'jewellery';
         $code = $_POST['code'] ?? '';
+        $returnUrl = self::sanitizeReturnUrl((string)($_POST['return_url'] ?? ''));
         $productModel = new ProductModel();
         
         try {
@@ -276,9 +307,15 @@ trait ProductCrudTrait {
                 $syncParams = '&sync_status=not_applicable';
             }
 
+            if ($returnUrl !== '') {
+                $this->redirect($returnUrl);
+                return;
+            }
+
             $this->redirect("index.php?controller=product&action=edit&id=$id&type=$type&success=1" . $syncParams);
         } catch (\Exception $e) {
-            $this->redirect("index.php?controller=product&action=edit&id=$id&type=$type&error=" . urlencode($e->getMessage()));
+            $retParam = $returnUrl !== '' ? '&return_url=' . urlencode($returnUrl) : '';
+            $this->redirect("index.php?controller=product&action=edit&id=$id&type=$type&error=" . urlencode($e->getMessage()) . $retParam);
         }
     }
 

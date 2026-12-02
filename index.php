@@ -58,10 +58,7 @@ $publicControllers = ['Auth'];
 
 // Enforce authentication for all non-public controllers
 if (!in_array($controllerName, $publicControllers)) {
-    if (!\Core\Auth::isLoggedIn()) {
-        header('Location: index.php?controller=auth&action=login');
-        exit;
-    }
+    \Core\Auth::requireLogin();
 }
 
 // Track administrative activity
