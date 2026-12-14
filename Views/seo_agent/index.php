@@ -118,12 +118,12 @@
         .shadcn-input:focus, .shadcn-select:focus, .shadcn-textarea:focus { border-color: #0f172a; }
         .shadcn-tabs {
             display: flex;
+            flex-wrap: wrap;
             gap: 4px;
             background: #f1f5f9;
             border: 1px solid #e2e8f0;
             padding: 4px;
             border-radius: 8px;
-            overflow-x: auto;
             margin-bottom: 18px;
         }
         .shadcn-tab-btn {
