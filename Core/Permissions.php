@@ -92,7 +92,7 @@ class Permissions {
         if (in_array($c, ['discount', 'coupon'], true)) return 'manage_discounts';
         if (in_array($c, ['newsletter'], true)) return 'manage_newsletter';
         if (in_array($c, ['analytics', 'report'], true)) return 'view_analytics';
-        if (in_array($c, ['aianalytics', 'aimodels', 'aiplayground', 'allinonewriter', 'video_generator', 'videogenerator', 'seoagent', 'seo_agent'], true)) return 'use_ai_tools';
+        if (in_array($c, ['aianalytics', 'aimodels', 'aiplayground', 'allinonewriter', 'video_generator', 'videogenerator', 'seoagent', 'seo_agent', 'blogs', 'blog'], true)) return 'use_ai_tools';
         if (in_array($c, ['product', 'category', 'categoryimage', 'sync', 'wooproduct', 'photodownloader', 'imageoptimizer', 'optimizer'], true)) {
             if ($c === 'product' && in_array($a, ['delete', 'bulkdelete'], true)) {
                 return 'delete_products';

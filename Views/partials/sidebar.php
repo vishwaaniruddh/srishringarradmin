@@ -20,7 +20,7 @@ $isDiscountsActive = in_array($currentController, ['discount', 'coupon']);
 $isAiActive = in_array($currentController, ['aianalytics', 'aimodels', 'allinonewriter', 'video_generator', 'videogenerator', 'seo_agent', 'seoagent']) || 
               ($currentController === 'product' && in_array($currentAction, ['bulkaiwriter', 'desccorrector']));
 
-$isMarketingActive = ($currentController === 'newsletter');
+$isMarketingActive = in_array($currentController, ['newsletter', 'blogs', 'blog'], true);
 $isSystemActive = in_array($currentController, ['setting', 'settings', 'user', 'email']) || ($currentController === 'chatbot' && $currentAction === 'settings');
 
 $admin_name = $_SESSION['admin_username'] ?? 'Admin';
@@ -613,6 +613,13 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
 
             <!-- ==================== MARKETING & COMMS ==================== -->
             <li class="menu-section-label">Marketing &amp; Comms</li>
+
+            <li class="menu-item <?php echo in_array($currentController, ['blogs', 'blog'], true) ? 'active' : ''; ?>">
+                <a href="index.php?controller=blogs">
+                    <i class="fa-solid fa-newspaper item-icon"></i>
+                    <span class="item-text">Blogs Manager</span>
+                </a>
+            </li>
 
             <li class="menu-item <?php echo ($currentController === 'newsletter') ? 'active' : ''; ?>">
                 <a href="index.php?controller=newsletter">

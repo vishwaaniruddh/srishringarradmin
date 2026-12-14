@@ -48,7 +48,9 @@ $controllerMap = [
     'imageoptimizer' => 'ImageOptimizer',
     'optimizer' => 'ImageOptimizer',
     'seo_agent' => 'SeoAgent',
-    'seoagent' => 'SeoAgent'
+    'seoagent' => 'SeoAgent',
+    'blogs' => 'Blogs',
+    'blog' => 'Blogs'
 ];
 $rawController = strtolower(trim($_GET['controller'] ?? 'dashboard'));
 $controllerName = $controllerMap[$rawController] ?? (isset($_GET['controller']) ? ucfirst($_GET['controller']) : 'Dashboard');

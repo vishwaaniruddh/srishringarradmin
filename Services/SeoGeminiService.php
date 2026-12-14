@@ -297,25 +297,203 @@ class SeoGeminiService
         return $this->generate($prompt, true, 0.25, 60, 'smart');
     }
 
-    public function generateBlogPost(string $topic, string $focusKeyword, string $targetAudience = 'Brides & Wedding Shoppers in Mumbai and India'): array
-    {
+    public function generateBlogPost(
+        string $topic,
+        string $focusKeyword,
+        string $targetAudience = 'Brides & Wedding Shoppers in Mumbai and India',
+        array $featuredProducts = []
+    ): array {
+        $productContext = '';
+        if (!empty($featuredProducts)) {
+            $productLines = [];
+            foreach ($featuredProducts as $idx => $p) {
+                $num = $idx + 1;
+                $rent = (float)($p['rent_price'] ?? 0) > 0 ? 'Rent INR ' . number_format((float)$p['rent_price']) : '';
+                $buy = (float)($p['sales_price'] ?? 0) > 0 ? 'Buy INR ' . number_format((float)$p['sales_price']) : '';
+                $priceStr = implode(' | ', array_filter([$rent, $buy]));
+                $productLines[] = "{$num}. {$p['name']} ({$p['category_name']}) — {$priceStr} | URL: {$p['product_url']}";
+            }
+            $productContext = "\nFeatured Live Sri Shringarr Catalog Pieces to weave into the article:\n"
+                . implode("\n", $productLines) . "\n"
+                . "Include the exact placeholder marker [[PRODUCT_SHOWCASE]] once inside the body (after the 2nd or 3rd section) so visual product photo cards render right there.\n";
+        }
+
         $prompt = $this->brandContext() . "\n"
-            . "Act as a Senior Content & SEO Writer. Write a genuinely helpful, human-sounding SEO blog article that drives both Rentals and Sales:\n"
+            . "Act as a Luxury Indian Bridal Fashion Magazine Editor & SEO Strategist.\n"
+            . "Write an engaging, vivid, human-sounding editorial blog guide (never dry, robotic, or repetitive) that inspires both Rentals and Purchases:\n"
             . "- Topic: {$topic}\n"
             . "- Focus Keyword: {$focusKeyword}\n"
-            . "- Audience: {$targetAudience}\n\n"
+            . "- Target Readers: {$targetAudience}\n"
+            . $productContext . "\n"
+            . "Editorial & Formatting Rules:\n"
+            . "1. Open with a relatable wedding-planning hook that captures emotions, lighting, photos, or budget reality.\n"
+            . "2. Use short readable paragraphs (2-3 sentences max), compelling <h2> & <h3> section headings, and scannable bullet points (<ul><li>).\n"
+            . "3. Include ONE highlight box <div class=\"blog-callout\"><strong>Stylist Pro Tip:</strong> ...</div> with insider styling/fitting advice.\n"
+            . "4. Include ONE clean HTML <table> (e.g., Occasion / Outfit / Jewellery Pairing / Rent vs. Buy Value) to make the post genuinely visual and practical.\n"
+            . "5. Naturally weave in Vile Parle East Mumbai showroom trials, 3-day hygiene-assured rentals, and pan-India delivery.\n\n"
             . "Return ONLY valid JSON:\n"
             . "{\n"
-            . "  \"title\": \"Catchy SEO article title <= 70 chars\",\n"
+            . "  \"title\": \"Intriguing magazine-worthy SEO title <= 70 chars\",\n"
             . "  \"slug\": \"url-friendly-slug\",\n"
             . "  \"meta_title\": \"<= 60 chars\",\n"
             . "  \"meta_description\": \"140-155 chars\",\n"
             . "  \"keywords\": \"comma-separated keywords\",\n"
-            . "  \"content_html\": \"Full structured HTML article (<h2>, <h3>, <p>, <ul><li>) around 650-850 words, naturally linking/mentioning renting vs buying at Sri Shringarr Vile Parle East Mumbai showroom and online\",\n"
-            . "  \"internal_links_suggestions\": [\"/bridal-collections\", \"/jewellery\", \"...\"]\n"
+            . "  \"content_html\": \"Full structured rich HTML article (750-1000 words with <h2>, <h3>, <p>, <div class='blog-callout'>, <table>, <ul><li>, and [[PRODUCT_SHOWCASE]] token)\",\n"
+            . "  \"image_prompt\": \"Visual editorial photography prompt (16:9 luxury Indian bridal aesthetic, no text/words)\",\n"
+            . "  \"internal_links_suggestions\": [\"/bridal\", \"/jewellery\", \"/shop\"]\n"
             . "}";
 
-        return $this->generate($prompt, true, 0.55, 75, 'smart');
+        return $this->generate($prompt, true, 0.6, 80, 'smart');
+    }
+
+    /**
+     * Generate a luxury editorial blog cover image using Gemini Image generation and save to yn/uploads/blogs/YYYY/MM/.
+     */
+    public function generateBlogCoverImage(string $topic, string $customPrompt = ''): array
+    {
+        if (!$this->isConfigured()) {
+            return ['ok' => false, 'error' => 'Gemini API key missing'];
+        }
+
+        $visualPrompt = trim($customPrompt) !== ''
+            ? trim($customPrompt)
+            : "Ultra-realistic editorial luxury Indian bridal fashion magazine photograph capturing: {$topic}. Ornate Kundan jewellery, rich embroidered couture silhouette, warm candlelight and palace backdrop, shallow depth of field, crisp natural textures. Zero text, zero typography, zero watermarks, 16:9 hero banner composition.";
+
+        $imageModels = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image'];
+        $lastErr = '';
+
+        foreach ($imageModels as $model) {
+            $url = 'https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode($model) . ':generateContent?key=' . urlencode($this->apiKey);
+            $payload = json_encode([
+                'contents' => [
+                    [
+                        'parts' => [
+                            ['text' => $visualPrompt]
+                        ]
+                    ]
+                ]
+            ]);
+
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST => true,
+                CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+                CURLOPT_POSTFIELDS => $payload,
+                CURLOPT_TIMEOUT => 45,
+                CURLOPT_SSL_VERIFYPEER => false,
+            ]);
+            $response = (string)curl_exec($ch);
+            $curlErr = curl_error($ch);
+            $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            @curl_close($ch);
+
+            if ($curlErr || $httpCode !== 200) {
+                $errObj = json_decode($response, true);
+                $lastErr = $curlErr ?: ($errObj['error']['message'] ?? "HTTP {$httpCode}");
+                continue;
+            }
+
+            $decoded = json_decode($response, true);
+            $parts = $decoded['candidates'][0]['content']['parts'] ?? [];
+            $b64 = '';
+            $mime = 'image/jpeg';
+            foreach ($parts as $part) {
+                if (!empty($part['inlineData']['data'])) {
+                    $b64 = (string)$part['inlineData']['data'];
+                    $mime = (string)($part['inlineData']['mimeType'] ?? 'image/jpeg');
+                    break;
+                }
+            }
+
+            if ($b64 === '') {
+                $lastErr = 'No image payload returned from ' . $model;
+                continue;
+            }
+
+            $binary = base64_decode($b64);
+            if ($binary === false || strlen($binary) < 512) {
+                $lastErr = 'Corrupt image payload from ' . $model;
+                continue;
+            }
+
+            $ext = str_contains(strtolower($mime), 'png') ? 'png' : (str_contains(strtolower($mime), 'webp') ? 'webp' : 'jpg');
+            $year = date('Y');
+            $month = date('m');
+            $uploadDir = __DIR__ . "/../../yn/uploads/blogs/{$year}/{$month}";
+            if (!is_dir($uploadDir)) {
+                @mkdir($uploadDir, 0775, true);
+            }
+            $fileName = uniqid('blog_cover_') . '.' . $ext;
+            $fullPath = $uploadDir . '/' . $fileName;
+            if (@file_put_contents($fullPath, $binary) === false) {
+                return ['ok' => false, 'error' => 'Failed writing image file to disk'];
+            }
+
+            $relPath = "uploads/blogs/{$year}/{$month}/{$fileName}";
+            return [
+                'ok' => true,
+                'relative_path' => $relPath,
+                'image_url' => 'https://srishringarr.com/yn/' . $relPath,
+                'model' => $model,
+            ];
+        }
+
+        return ['ok' => false, 'error' => $lastErr ?: 'All image models failed'];
+    }
+
+    /**
+     * Build attractive visual HTML cards for featured catalog products inside blog articles.
+     */
+    public static function enrichBlogHtmlWithProducts(string $html, array $featuredProducts): string
+    {
+        if (empty($featuredProducts)) {
+            return str_replace('[[PRODUCT_SHOWCASE]]', '', $html);
+        }
+
+        $cardsHtml = "<div class=\"blog-product-showcase\">"
+            . "<h3>Shop &amp; Rent These Featured Looks from Sri Shringarr</h3>"
+            . "<div class=\"blog-product-grid\">";
+
+        foreach (array_slice($featuredProducts, 0, 3) as $p) {
+            $name = htmlspecialchars((string)($p['name'] ?? ''), ENT_QUOTES, 'UTF-8');
+            $cat = htmlspecialchars((string)($p['category_name'] ?? 'Collection'), ENT_QUOTES, 'UTF-8');
+            $imgUrl = htmlspecialchars((string)($p['image_url'] ?? ''), ENT_QUOTES, 'UTF-8');
+            $prodUrl = htmlspecialchars((string)($p['product_url'] ?? 'https://www.srishringarr.com/shop'), ENT_QUOTES, 'UTF-8');
+            $rent = (float)($p['rent_price'] ?? 0);
+            $sale = (float)($p['sales_price'] ?? 0);
+
+            $priceBadges = [];
+            if ($rent > 0) $priceBadges[] = 'Rent ₹' . number_format($rent);
+            if ($sale > 0) $priceBadges[] = 'Buy ₹' . number_format($sale);
+            $priceText = !empty($priceBadges) ? implode(' &bull; ', $priceBadges) : 'Available Online &amp; In-Store';
+
+            $cardsHtml .= "<a href=\"{$prodUrl}\" class=\"blog-product-card\" target=\"_blank\" rel=\"noopener\">"
+                . ($imgUrl !== '' ? "<div class=\"blog-product-thumb\"><img src=\"{$imgUrl}\" alt=\"{$name}\" loading=\"lazy\" /></div>" : '')
+                . "<div class=\"blog-product-info\">"
+                . "<span class=\"blog-product-cat\">{$cat}</span>"
+                . "<strong class=\"blog-product-name\">{$name}</strong>"
+                . "<span class=\"blog-product-price\">{$priceText}</span>"
+                . "<span class=\"blog-product-cta\">View Look &rarr;</span>"
+                . "</div>"
+                . "</a>";
+        }
+        $cardsHtml .= "</div></div>";
+
+        if (str_contains($html, '[[PRODUCT_SHOWCASE]]')) {
+            return str_replace('[[PRODUCT_SHOWCASE]]', $cardsHtml, $html);
+        }
+
+        // If Gemini omitted token and article has no catalog images yet, inject before final heading or at bottom
+        if (!str_contains($html, 'blog-product-showcase') && !str_contains($html, '<img')) {
+            $pos = strrpos($html, '<h2');
+            if ($pos !== false && $pos > 300) {
+                return substr($html, 0, $pos) . $cardsHtml . "\n" . substr($html, $pos);
+            }
+            return $html . "\n" . $cardsHtml;
+        }
+
+        return $html;
     }
 
     public function generateGbpContent(string $mode, string $context): array

@@ -684,14 +684,32 @@ class SeoAgentController extends Controller
         $focusKeyword = trim((string)($in['focus_keyword'] ?? 'bridal lehenga on rent in Mumbai'));
         $audience = trim((string)($in['audience'] ?? 'Brides & Wedding Shoppers in Mumbai and India'));
         $saveMode = (string)($in['save_mode'] ?? 'preview'); // preview | draft | publish
+        $customImage = trim((string)($in['image'] ?? ''));
+        $generateCover = !isset($in['generate_cover']) || !empty($in['generate_cover']);
 
-        $res = $this->gemini->generateBlogPost($topic, $focusKeyword, $audience);
+        $featuredProducts = $this->model->getBlogShowcaseProducts($focusKeyword ?: $topic, 3);
+        $res = $this->gemini->generateBlogPost($topic, $focusKeyword, $audience, $featuredProducts);
         if (!($res['ok'] ?? false)) {
             $this->logGeminiOperation('blog_generate', $focusKeyword, 'Blog generation failed', $res);
             $this->json(['ok' => false, 'error' => $res['error'] ?? 'Gemini error'], 500);
         }
 
         $d = $res['data'];
+        $d['content_html'] = SeoGeminiService::enrichBlogHtmlWithProducts((string)($d['content_html'] ?? ''), $featuredProducts);
+
+        $coverImage = $customImage;
+        if ($coverImage === '' && $generateCover) {
+            $imgRes = $this->gemini->generateBlogCoverImage((string)($d['title'] ?? $topic), (string)($d['image_prompt'] ?? ''));
+            if (!empty($imgRes['ok']) && !empty($imgRes['relative_path'])) {
+                $coverImage = (string)$imgRes['relative_path'];
+            }
+        }
+        if ($coverImage === '' && !empty($featuredProducts[0]['image_rel'])) {
+            $coverImage = (string)$featuredProducts[0]['image_rel'];
+        }
+        $d['image'] = $coverImage;
+        $d['image_url'] = SeoAgentModel::resolveImageUrl($coverImage);
+
         $blogId = 0;
         $savedPayload = null;
         $savedTables = '';
@@ -701,7 +719,8 @@ class SeoAgentController extends Controller
                 (string)($d['title'] ?? $topic),
                 (string)($d['content_html'] ?? ''),
                 (string)($d['slug'] ?? ''),
-                $pubFlag
+                $pubFlag,
+                $coverImage
             );
             if ($blogId > 0) {
                 $savedTables = 'blogs';
@@ -709,6 +728,7 @@ class SeoAgentController extends Controller
                     'blog_id' => $blogId,
                     'title' => $d['title'] ?? $topic,
                     'slug' => $d['slug'] ?? '',
+                    'image' => $coverImage,
                     'published' => $pubFlag,
                 ];
                 $metaOk = $this->model->savePageMeta(
@@ -737,6 +757,7 @@ class SeoAgentController extends Controller
             'ok' => true,
             'blog' => $d,
             'blog_id' => $blogId,
+            'featured_products' => $featuredProducts,
             'model' => $res['model'],
             'used_fallback' => $res['used_fallback'] ?? false,
             'tokens' => $res['tokens'],

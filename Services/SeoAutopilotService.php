@@ -14,6 +14,7 @@ class SeoAutopilotService
 
     public function __construct(?SeoAgentModel $model = null, ?SeoGeminiService $gemini = null)
     {
+        date_default_timezone_set('Asia/Kolkata');
         $this->model = $model ?? new SeoAgentModel();
         $this->gemini = $gemini ?? new SeoGeminiService();
     }
@@ -194,10 +195,12 @@ class SeoAutopilotService
             ];
         }
 
+        $featuredProducts = $this->model->getBlogShowcaseProducts($pick['keyword'], 3);
         $res = $this->gemini->generateBlogPost(
             $pick['topic'],
             $pick['keyword'],
-            'Brides, Wedding Guests & Shoppers in Mumbai and India'
+            'Brides, Wedding Guests & Shoppers in Mumbai and India',
+            $featuredProducts
         );
 
         if (!($res['ok'] ?? false)) {
@@ -213,15 +216,32 @@ class SeoAutopilotService
             return ['ok' => false, 'error' => 'Generated blog too short', 'summary' => 'Rejected thin content'];
         }
 
+        $html = SeoGeminiService::enrichBlogHtmlWithProducts($html, $featuredProducts);
+
+        // Try AI cover image first, fall back cleanly to featured catalog product high-res photo
+        $coverImage = '';
+        $imgRes = $this->gemini->generateBlogCoverImage($title, (string)($d['image_prompt'] ?? ''));
+        if (!empty($imgRes['ok']) && !empty($imgRes['relative_path'])) {
+            $coverImage = (string)$imgRes['relative_path'];
+        } elseif (!empty($featuredProducts[0]['image_rel'])) {
+            $coverImage = (string)$featuredProducts[0]['image_rel'];
+        }
+
         $publish = ($settings['seo_autopilot_blog_publish'] === '1') ? 1 : 0;
         $slug = trim((string)($d['slug'] ?? strtolower(preg_replace('/[^a-z0-9]+/i', '-', $title))), '-');
-        $blogId = $this->model->saveBlogPost($title, $html, $slug, $publish);
+        $blogId = $this->model->saveBlogPost($title, $html, $slug, $publish, $coverImage);
 
         $savedTables = '';
         $savedPayload = null;
         if ($blogId > 0) {
             $savedTables = 'blogs';
-            $savedPayload = ['blog_id' => $blogId, 'title' => $title, 'slug' => $slug, 'published' => $publish];
+            $savedPayload = [
+                'blog_id' => $blogId,
+                'title' => $title,
+                'slug' => $slug,
+                'image' => $coverImage,
+                'published' => $publish,
+            ];
             if ($this->model->savePageMeta(
                 'blog',
                 $slug ?: ('blog-' . $blogId),

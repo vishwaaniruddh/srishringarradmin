@@ -512,20 +512,22 @@
                                 <table class="shadcn-table">
                                     <thead>
                                         <tr>
-                                            <th style="width:14%;">SKU &amp; Type</th>
-                                            <th style="width:24%;">Current Name</th>
-                                            <th style="width:18%;">Meta Title</th>
-                                            <th style="width:18%;">Meta Description</th>
+                                            <th style="width:5%;">#</th>
+                                            <th style="width:13%;">SKU &amp; Type</th>
+                                            <th style="width:23%;">Current Name</th>
+                                            <th style="width:17%;">Meta Title</th>
+                                            <th style="width:17%;">Meta Description</th>
                                             <th style="width:10%;">Rent / Sale</th>
-                                            <th style="width:16%; text-align:right;">Actions</th>
+                                            <th style="width:15%; text-align:right;">Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody id="prodTableBody">
                                         <?php if (empty($products)): ?>
-                                            <tr><td colspan="6" class="text-center text-slate-500 py-8">No products matched this filter. Switch filter to "Needs SEO (All Gaps)" or "All Products" and click Filter.</td></tr>
+                                            <tr><td colspan="7" class="text-center text-slate-500 py-8">No products matched this filter. Switch filter to "Needs SEO (All Gaps)" or "All Products" and click Filter.</td></tr>
                                         <?php else: ?>
-                                            <?php foreach ($products as $p): ?>
+                                            <?php foreach ($products as $pIdx => $p): ?>
                                                 <tr data-id="<?php echo (int)$p['id']; ?>" data-type="<?php echo htmlspecialchars($p['type']); ?>">
+                                                    <td class="text-xs font-mono text-slate-500"><?php echo $pIdx + 1; ?></td>
                                                     <td>
                                                         <div class="font-mono font-semibold text-slate-900 truncate" title="<?php echo htmlspecialchars($p['code']); ?>"><?php echo htmlspecialchars($p['code']); ?></div>
                                                         <span class="shadcn-badge mt-1"><?php echo htmlspecialchars($p['type']); ?> #<?php echo (int)$p['id']; ?></span>
@@ -806,6 +808,10 @@
                             <div class="lg:col-span-2 shadcn-card">
                                 <div class="shadcn-card-header">
                                     <h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">AI SEO Blog Writer (Direct Publish to `blogs`)</h2>
+                                    <a href="index.php?controller=blogs" class="shadcn-btn shadcn-btn-sm">
+                                        <i class="fa-solid fa-pen-to-square text-xs"></i>
+                                        <span>Manage / Create Blogs</span>
+                                    </a>
                                 </div>
                                 <div class="shadcn-card-body space-y-3">
                                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -834,17 +840,23 @@
                             <div class="shadcn-card">
                                 <div class="shadcn-card-header">
                                     <h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">Recent Blogs (`blogs`)</h2>
+                                    <a href="index.php?controller=blogs&new=1" class="shadcn-btn shadcn-btn-sm">+ New</a>
                                 </div>
                                 <div class="shadcn-card-body space-y-2.5 max-h-[520px] overflow-y-auto">
                                     <?php if (empty($blogs)): ?>
                                         <p class="text-xs text-slate-400">No blogs found.</p>
                                     <?php else: ?>
-                                        <?php foreach ($blogs as $b): ?>
-                                            <div class="p-2.5 rounded border border-slate-200 bg-slate-50/70 text-xs">
-                                                <div class="font-medium text-slate-900"><?php echo htmlspecialchars($b['title']); ?></div>
-                                                <div class="flex justify-between items-center mt-1 text-[11px] text-slate-500">
-                                                    <span><?php echo !empty($b['isPublished']) ? 'Published' : 'Draft'; ?></span>
-                                                    <span class="font-mono">#<?php echo (int)$b['id']; ?></span>
+                                        <?php foreach ($blogs as $bIdx => $b): ?>
+                                            <div class="p-2.5 rounded border border-slate-200 bg-slate-50/70 text-xs flex items-start gap-2.5">
+                                                <?php if (!empty($b['image_url'])): ?>
+                                                    <img src="<?php echo htmlspecialchars($b['image_url']); ?>" alt="" class="w-12 h-9 rounded object-cover border border-slate-200 flex-shrink-0 bg-white" onerror="this.style.display='none';">
+                                                <?php endif; ?>
+                                                <div class="min-w-0 flex-1">
+                                                    <div class="font-medium text-slate-900 clamp-2"><?php echo htmlspecialchars($b['title']); ?></div>
+                                                    <div class="flex justify-between items-center mt-1 text-[11px] text-slate-500">
+                                                        <span><?php echo !empty($b['isPublished']) ? 'Published' : 'Draft'; ?></span>
+                                                        <a href="index.php?controller=blogs&edit=<?php echo (int)$b['id']; ?>" class="text-slate-700 underline font-mono">Edit #<?php echo (int)$b['id']; ?></a>
+                                                    </div>
                                                 </div>
                                             </div>
                                         <?php endforeach; ?>
@@ -959,7 +971,7 @@
                             <div class="shadcn-card-header">
                                 <div>
                                     <h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">Gemini SEO Call Logs, Fallbacks &amp; Saved Payloads</h2>
-                                    <span class="text-xs text-slate-500">Complete audit trail of every Gemini request, fallback model chain, generated output, and database changes saved.</span>
+                                    <span class="text-xs text-slate-500">Complete audit trail of every Gemini request, fallback model chain, generated output, and database changes saved (IST +05:30).</span>
                                 </div>
                                 <div class="flex items-center gap-2">
                                     <select id="logStatusFilter" class="shadcn-select" style="width:160px;">
@@ -976,20 +988,22 @@
                                 <table class="shadcn-table">
                                     <thead>
                                         <tr>
-                                            <th style="width:14%;">Time</th>
-                                            <th style="width:35%;">Action &amp; Target</th>
-                                            <th style="width:17%;">Status &amp; Model</th>
-                                            <th style="width:12%;">Saved To</th>
-                                            <th style="width:12%;">Tokens / Time</th>
+                                            <th style="width:5%;">#</th>
+                                            <th style="width:14%;">Time (IST)</th>
+                                            <th style="width:33%;">Action &amp; Target</th>
+                                            <th style="width:16%;">Status &amp; Model</th>
+                                            <th style="width:11%;">Saved To</th>
+                                            <th style="width:11%;">Tokens / Time</th>
                                             <th style="width:10%; text-align:right;">Inspect</th>
                                         </tr>
                                     </thead>
                                     <tbody id="logsTableBody">
                                         <?php if (empty($logs)): ?>
-                                            <tr><td colspan="6" class="text-center text-slate-400 py-8">No SEO agent logs recorded yet.</td></tr>
+                                            <tr><td colspan="7" class="text-center text-slate-400 py-8">No SEO agent logs recorded yet.</td></tr>
                                         <?php else: ?>
-                                            <?php foreach ($logs as $lg): ?>
+                                            <?php foreach ($logs as $lIdx => $lg): ?>
                                                 <tr>
+                                                    <td class="text-xs font-mono text-slate-500"><?php echo $lIdx + 1; ?></td>
                                                     <td class="text-xs font-mono text-slate-500"><?php echo htmlspecialchars((string)($lg['created_at'] ?? '')); ?></td>
                                                     <td>
                                                         <div class="font-semibold text-slate-900 text-xs"><?php echo htmlspecialchars((string)($lg['action_type'] ?? '')); ?></div>
@@ -1184,11 +1198,11 @@
                         const res = await postAction('optimizeProduct', { id: this.dataset.id, type: this.dataset.type, auto_save: true, update_name_desc: true });
                         if (res.saved) {
                             const row = this.closest('tr');
-                            if (res.seo.suggested_name && (row.children[1].querySelector('div').textContent.length < 6)) {
-                                row.children[1].querySelector('div').textContent = res.seo.suggested_name;
+                            if (res.seo.suggested_name && (row.children[2].querySelector('div').textContent.length < 6)) {
+                                row.children[2].querySelector('div').textContent = res.seo.suggested_name;
                             }
-                            row.children[2].textContent = res.seo.meta_title || '';
-                            row.children[3].textContent = (res.seo.meta_description || '').slice(0, 90);
+                            row.children[3].textContent = res.seo.meta_title || '';
+                            row.children[4].textContent = (res.seo.meta_description || '').slice(0, 90);
                             this.textContent = 'Saved';
                         } else {
                             alert('Generated but failed to save to DB.');
@@ -1211,8 +1225,9 @@
                     limit: 50
                 });
                 const tbody = document.getElementById('prodTableBody');
-                tbody.innerHTML = (res.products || []).map(p => `
+                tbody.innerHTML = (res.products || []).map((p, idx) => `
                     <tr data-id="${p.id}" data-type="${escHtml(p.type)}">
+                        <td class="text-xs font-mono text-slate-500">${idx + 1}</td>
                         <td>
                             <div class="font-mono font-semibold text-slate-900 truncate" title="${escHtml(p.code)}">${escHtml(p.code)}</div>
                             <span class="shadcn-badge mt-1">${escHtml(p.type)} #${p.id}</span>
@@ -1234,7 +1249,7 @@
                             </div>
                         </td>
                     </tr>
-                `).join('') || '<tr><td colspan="6" class="text-center text-slate-500 py-8">No products matched this filter. Switch filter to "Needs SEO (All Gaps)" or "All Products" and click Filter.</td></tr>';
+                `).join('') || '<tr><td colspan="7" class="text-center text-slate-500 py-8">No products matched this filter. Switch filter to "Needs SEO (All Gaps)" or "All Products" and click Filter.</td></tr>';
                 bindProductRowButtons();
             } catch (e) { alert(e.message); }
             finally { this.disabled = false; }
@@ -1425,13 +1440,14 @@
                         save_mode: this.dataset.save
                     });
                     const b = res.blog || {};
+                    const coverHtml = b.image_url ? `<img src="${escHtml(b.image_url)}" alt="" class="w-full h-44 object-cover rounded border border-slate-200 mb-2">` : '';
                     document.getElementById('blogResultBox').innerHTML = `
                         <div class="p-3 rounded border border-slate-200 bg-slate-50 text-xs space-y-1">
-                            <div><strong>Title:</strong> ${escHtml(b.title)} ${res.blog_id ? `<span class="shadcn-badge">Saved Blog #${res.blog_id}</span>` : ''}</div>
+                            <div><strong>Title:</strong> ${escHtml(b.title)} ${res.blog_id ? `<span class="shadcn-badge">Saved Blog #${res.blog_id}</span> <a href="index.php?controller=blogs&edit=${res.blog_id}" class="underline ml-1">Edit in Blogs Manager</a>` : ''}</div>
                             <div><strong>Slug:</strong> <code>${escHtml(b.slug)}</code> · <strong>Meta Title:</strong> ${escHtml(b.meta_title)}</div>
                             <div><strong>Meta Desc:</strong> ${escHtml(b.meta_description)}</div>
                         </div>
-                        <div class="p-4 rounded border border-slate-200 bg-white text-xs space-y-2 max-h-96 overflow-y-auto">${b.content_html || ''}</div>
+                        <div class="p-4 rounded border border-slate-200 bg-white text-xs space-y-2 max-h-96 overflow-y-auto">${coverHtml}${b.content_html || ''}</div>
                     `;
                 } catch (e) { alert(e.message); }
                 finally { this.disabled = false; this.textContent = orig; }
@@ -1540,8 +1556,9 @@
                     limit: 60
                 });
                 const tbody = document.getElementById('logsTableBody');
-                tbody.innerHTML = (res.logs || []).map(lg => `
+                tbody.innerHTML = (res.logs || []).map((lg, idx) => `
                     <tr>
+                        <td class="text-xs font-mono text-slate-500">${idx + 1}</td>
                         <td class="text-xs font-mono text-slate-500">${escHtml(lg.created_at || '')}</td>
                         <td>
                             <div class="font-semibold text-slate-900 text-xs">${escHtml(lg.action_type || '')}</div>
@@ -1561,7 +1578,7 @@
                             <button type="button" class="shadcn-btn shadcn-btn-sm btn-inspect-log" data-log="${escHtml(JSON.stringify(lg))}">Inspect</button>
                         </td>
                     </tr>
-                `).join('') || '<tr><td colspan="6" class="text-center text-slate-400 py-8">No logs found for this filter.</td></tr>';
+                `).join('') || '<tr><td colspan="7" class="text-center text-slate-400 py-8">No logs found for this filter.</td></tr>';
                 bindLogInspectors();
             } catch (e) { alert(e.message); }
             finally { this.disabled = false; }

@@ -10,8 +10,10 @@ class SeoAgentModel
 
     public function __construct()
     {
+        date_default_timezone_set('Asia/Kolkata');
         $this->db = Database::getConnection('con');
         if ($this->db) {
+            @mysqli_query($this->db, "SET time_zone = '+05:30'");
             $this->ensureAgentTables();
         }
     }
@@ -672,31 +674,257 @@ class SeoAgentModel
         return $rows;
     }
 
-    public function saveBlogPost(string $title, string $contentHtml, string $slug, int $publish = 0): int
+    public function saveBlogPost(string $title, string $contentHtml, string $slug, int $publish = 0, string $image = ''): int
     {
         if (!$this->db) return 0;
         $title = substr(trim($title), 0, 255);
         $slug = substr(trim($slug), 0, 255);
+        $image = substr(trim($image), 0, 255);
         $site = 'ss';
         $status = 1;
-        $stmt = mysqli_prepare($this->db, "INSERT INTO blogs (title, content, image, link, site, isPublished, status) VALUES (?, ?, '', ?, ?, ?, ?)");
+        $createdAt = date('Y-m-d H:i:s');
+        $stmt = mysqli_prepare($this->db, "INSERT INTO blogs (title, content, image, link, created_at, site, isPublished, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
         if (!$stmt) return 0;
-        mysqli_stmt_bind_param($stmt, "ssssii", $title, $contentHtml, $slug, $site, $publish, $status);
+        mysqli_stmt_bind_param($stmt, "ssssssii", $title, $contentHtml, $image, $slug, $createdAt, $site, $publish, $status);
         $ok = @mysqli_stmt_execute($stmt);
         $newId = $ok ? (int)mysqli_insert_id($this->db) : 0;
         mysqli_stmt_close($stmt);
         return $newId;
     }
 
-    public function getBlogs(int $limit = 20): array
+    public function updateBlogPost(int $id, string $title, string $contentHtml, string $slug, string $image, int $publish): bool
+    {
+        if (!$this->db || $id <= 0) return false;
+        $title = substr(trim($title), 0, 255);
+        $slug = substr(trim($slug), 0, 255);
+        $image = substr(trim($image), 0, 255);
+        $publish = $publish ? 1 : 0;
+        $stmt = mysqli_prepare($this->db, "UPDATE blogs SET title = ?, content = ?, image = ?, link = ?, isPublished = ?, status = 1 WHERE id = ?");
+        if (!$stmt) return false;
+        mysqli_stmt_bind_param($stmt, "ssssii", $title, $contentHtml, $image, $slug, $publish, $id);
+        $ok = @mysqli_stmt_execute($stmt);
+        mysqli_stmt_close($stmt);
+        return $ok;
+    }
+
+    public function toggleBlogPublish(int $id, int $publish): bool
+    {
+        if (!$this->db || $id <= 0) return false;
+        $publish = $publish ? 1 : 0;
+        $stmt = mysqli_prepare($this->db, "UPDATE blogs SET isPublished = ? WHERE id = ?");
+        if (!$stmt) return false;
+        mysqli_stmt_bind_param($stmt, "ii", $publish, $id);
+        $ok = @mysqli_stmt_execute($stmt);
+        mysqli_stmt_close($stmt);
+        return $ok;
+    }
+
+    public function deleteBlogPost(int $id): bool
+    {
+        if (!$this->db || $id <= 0) return false;
+        $stmt = mysqli_prepare($this->db, "DELETE FROM blogs WHERE id = ? LIMIT 1");
+        if (!$stmt) return false;
+        mysqli_stmt_bind_param($stmt, "i", $id);
+        $ok = @mysqli_stmt_execute($stmt);
+        mysqli_stmt_close($stmt);
+        return $ok;
+    }
+
+    public function getBlogById(int $id): ?array
+    {
+        if (!$this->db || $id <= 0) return null;
+        $stmt = mysqli_prepare($this->db, "SELECT id, title, content, image, link, created_at, site, isPublished, status FROM blogs WHERE id = ? LIMIT 1");
+        if (!$stmt) return null;
+        mysqli_stmt_bind_param($stmt, "i", $id);
+        mysqli_stmt_execute($stmt);
+        $res = mysqli_stmt_get_result($stmt);
+        $blog = $res ? mysqli_fetch_assoc($res) : null;
+        mysqli_stmt_close($stmt);
+        if (!$blog) return null;
+
+        if (str_contains((string)($blog['content'] ?? ''), '&lt;')) {
+            $blog['content'] = html_entity_decode((string)$blog['content'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+
+        $link = trim((string)($blog['link'] ?? ''), '/');
+        $candidates = array_values(array_filter(array_unique([$link, $link !== '' ? ($link . '-' . $id) : '', 'blog-' . $id])));
+        $blog['meta_title'] = '';
+        $blog['meta_description'] = '';
+        $blog['meta_keywords'] = '';
+        $blog['focus_keyword'] = '';
+        if (!empty($candidates)) {
+            $escList = implode(',', array_map(fn($s) => "'" . mysqli_real_escape_string($this->db, $s) . "'", $candidates));
+            $mr = @mysqli_query($this->db, "SELECT meta_title, meta_description, meta_keywords, focus_keyword FROM seo_meta WHERE page_type = 'blog' AND url_slug IN ({$escList}) LIMIT 1");
+            if ($mr && ($m = mysqli_fetch_assoc($mr))) {
+                $blog['meta_title'] = (string)($m['meta_title'] ?? '');
+                $blog['meta_description'] = (string)($m['meta_description'] ?? '');
+                $blog['meta_keywords'] = (string)($m['meta_keywords'] ?? '');
+                $blog['focus_keyword'] = (string)($m['focus_keyword'] ?? '');
+            }
+        }
+        $blog['image_url'] = self::resolveImageUrl((string)($blog['image'] ?? ''));
+        return $blog;
+    }
+
+    public function getBlogs(int $limit = 30, string $search = ''): array
     {
         if (!$this->db) return [];
-        $res = @mysqli_query($this->db, "SELECT id, title, link, site, isPublished, status, created_at FROM blogs ORDER BY id DESC LIMIT " . max(1, min(100, $limit)));
+        $limit = max(1, min(200, $limit));
+        $where = "status = 1";
+        $searchTrim = trim($search);
+        if ($searchTrim !== '') {
+            $esc = mysqli_real_escape_string($this->db, $searchTrim);
+            $where .= " AND (title LIKE '%{$esc}%' OR link LIKE '%{$esc}%')";
+        }
+        $res = @mysqli_query($this->db, "SELECT id, title, content, image, link, site, isPublished, status, created_at FROM blogs WHERE {$where} ORDER BY id DESC LIMIT {$limit}");
         $rows = [];
         if ($res) {
-            while ($r = mysqli_fetch_assoc($res)) $rows[] = $r;
+            while ($r = mysqli_fetch_assoc($res)) {
+                $r['image_url'] = self::resolveImageUrl((string)($r['image'] ?? ''));
+                $rows[] = $r;
+            }
         }
         return $rows;
+    }
+
+    public static function resolveImageUrl(string $img): string
+    {
+        $img = trim($img);
+        if ($img === '') return '';
+        if (str_starts_with($img, 'http://') || str_starts_with($img, 'https://')) {
+            return $img;
+        }
+        $clean = ltrim($img, '/');
+        if (str_starts_with($clean, 'yn/')) {
+            $clean = substr($clean, 3);
+        }
+        if (str_starts_with($clean, 'uploads/')) {
+            return 'https://srishringarr.com/yn/' . $clean;
+        }
+        return 'https://srishringarr.com/yn/uploads/' . $clean;
+    }
+
+    public function searchCatalogProductsForBlog(string $query = '', string $type = 'all', int $limit = 24): array
+    {
+        if (!$this->db) return [];
+        $limit = max(1, min(60, $limit));
+        $esc = mysqli_real_escape_string($this->db, trim($query));
+        $queries = [];
+
+        $imgSubJ = "(SELECT pin.img_name FROM product_images_new pin WHERE pin.product_id = p.product_id AND pin.img_name <> '' AND pin.img_name NOT LIKE '%2020/%' ORDER BY pin.rank ASC, pin.id ASC LIMIT 1)";
+        $imgSubG = "(SELECT pin.img_name FROM product_images_new pin WHERE pin.gproduct_id = gp.gproduct_id AND pin.img_name <> '' AND pin.img_name NOT LIKE '%2020/%' ORDER BY pin.rank ASC, pin.id ASC LIMIT 1)";
+
+        if ($type === 'all' || $type === 'jewellery') {
+            $whereJ = "CHAR_LENGTH(TRIM(IFNULL(p.product_name,''))) >= 6 AND TRIM(p.product_name) NOT REGEXP '^[0-9]+$' AND ({$imgSubJ}) IS NOT NULL";
+            if ($esc !== '') {
+                $whereJ .= " AND (p.product_name LIKE '%{$esc}%' OR p.product_code LIKE '%{$esc}%' OR IFNULL(js.categories_name,'') LIKE '%{$esc}%')";
+            }
+            $queries[] = "SELECT CONVERT('jewellery' USING utf8mb4) AS type, p.product_id AS id,
+                CONVERT(IFNULL(p.product_code,'') USING utf8mb4) AS code,
+                CONVERT(p.product_name USING utf8mb4) AS name,
+                CONVERT(IFNULL(js.categories_name,'Jewellery') USING utf8mb4) AS category_name,
+                CONVERT(IFNULL(p.rent_price,'') USING utf8mb4) AS rent_price,
+                CONVERT(IFNULL(p.sales_price,'') USING utf8mb4) AS sales_price,
+                CONVERT(IFNULL(p.availability,'both') USING utf8mb4) AS availability,
+                CONVERT({$imgSubJ} USING utf8mb4) AS img_name
+                FROM product p
+                LEFT JOIN jewel_subcat js ON p.categories_id = js.subcat_id
+                WHERE {$whereJ}";
+        }
+
+        if ($type === 'all' || $type === 'garments') {
+            $whereG = "CHAR_LENGTH(TRIM(IFNULL(gp.gproduct_name,''))) >= 6 AND TRIM(gp.gproduct_name) NOT REGEXP '^[0-9]+$' AND ({$imgSubG}) IS NOT NULL";
+            if ($esc !== '') {
+                $whereG .= " AND (gp.gproduct_name LIKE '%{$esc}%' OR gp.gproduct_code LIKE '%{$esc}%' OR IFNULL(g.name,'') LIKE '%{$esc}%')";
+            }
+            $queries[] = "SELECT CONVERT('garments' USING utf8mb4) AS type, gp.gproduct_id AS id,
+                CONVERT(IFNULL(gp.gproduct_code,'') USING utf8mb4) AS code,
+                CONVERT(gp.gproduct_name USING utf8mb4) AS name,
+                CONVERT(IFNULL(g.name,'Designer Wear') USING utf8mb4) AS category_name,
+                CONVERT(IFNULL(gp.rent_price,'') USING utf8mb4) AS rent_price,
+                CONVERT(IFNULL(gp.sales_price,'') USING utf8mb4) AS sales_price,
+                CONVERT(IFNULL(gp.availability,'both') USING utf8mb4) AS availability,
+                CONVERT({$imgSubG} USING utf8mb4) AS img_name
+                FROM garment_product gp
+                LEFT JOIN garments g ON gp.garment_id = g.garment_id
+                WHERE {$whereG}";
+        }
+
+        if (empty($queries)) return [];
+        $sql = implode(" UNION ALL ", $queries) . " ORDER BY id DESC LIMIT {$limit}";
+        $res = @mysqli_query($this->db, $sql);
+        $rows = [];
+        if ($res) {
+            while ($r = mysqli_fetch_assoc($res)) {
+                $imgName = ltrim(trim((string)($r['img_name'] ?? '')), '/');
+                $r['image_rel'] = str_starts_with($imgName, 'uploads/') ? $imgName : ('uploads/' . $imgName);
+                $r['image_url'] = self::resolveImageUrl($r['image_rel']);
+                $slug = strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '-', (string)$r['name']), '-')) . '-' . (int)$r['id'];
+                $r['product_url'] = 'https://www.srishringarr.com/product/' . $slug;
+                $rows[] = $r;
+            }
+        }
+        return $rows;
+    }
+
+    public function getBlogShowcaseProducts(string $keyword = '', int $limit = 3): array
+    {
+        if (!$this->db) return [];
+        $stopWords = ['with', 'from', 'that', 'this', 'your', 'mumbai', 'guide', 'complete', 'best', 'indian', 'wedding', 'online', 'rent', 'rental', 'rentals', 'style', 'ideas', 'how'];
+        $tokens = preg_split('/[^a-z0-9]+/i', strtolower($keyword)) ?: [];
+        $terms = [];
+        foreach ($tokens as $tk) {
+            if (strlen($tk) >= 4 && !in_array($tk, $stopWords, true)) {
+                $terms[] = $tk;
+            }
+        }
+
+        $type = 'all';
+        $kwLower = strtolower($keyword);
+        $isJewel = str_contains($kwLower, 'jewel') || str_contains($kwLower, 'kundan') || str_contains($kwLower, 'polki') || str_contains($kwLower, 'choker') || str_contains($kwLower, 'necklace') || str_contains($kwLower, 'earring') || str_contains($kwLower, 'nath') || str_contains($kwLower, 'tikka') || str_contains($kwLower, 'bangle');
+        $isGarment = str_contains($kwLower, 'lehenga') || str_contains($kwLower, 'gown') || str_contains($kwLower, 'saree') || str_contains($kwLower, 'outfit') || str_contains($kwLower, 'indo') || str_contains($kwLower, 'apparel') || str_contains($kwLower, 'trail');
+        if ($isJewel && !$isGarment) $type = 'jewellery';
+        elseif ($isGarment && !$isJewel) $type = 'garments';
+
+        $picked = [];
+        $seen = [];
+        foreach (array_slice($terms, 0, 3) as $term) {
+            $matches = $this->searchCatalogProductsForBlog($term, $type, $limit * 2);
+            foreach ($matches as $m) {
+                $key = $m['type'] . '#' . $m['id'];
+                if (!isset($seen[$key])) {
+                    $seen[$key] = true;
+                    $picked[] = $m;
+                    if (count($picked) >= $limit) return $picked;
+                }
+            }
+        }
+
+        if (count($picked) < $limit) {
+            $fallback = $this->searchCatalogProductsForBlog('', $type, $limit * 3);
+            foreach ($fallback as $m) {
+                $key = $m['type'] . '#' . $m['id'];
+                if (!isset($seen[$key])) {
+                    $seen[$key] = true;
+                    $picked[] = $m;
+                    if (count($picked) >= $limit) break;
+                }
+            }
+        }
+
+        if (count($picked) < $limit && $type !== 'all') {
+            $fallbackAny = $this->searchCatalogProductsForBlog('', 'all', $limit * 2);
+            foreach ($fallbackAny as $m) {
+                $key = $m['type'] . '#' . $m['id'];
+                if (!isset($seen[$key])) {
+                    $seen[$key] = true;
+                    $picked[] = $m;
+                    if (count($picked) >= $limit) break;
+                }
+            }
+        }
+
+        return $picked;
     }
 
     public function getAutopilotSettings(): array

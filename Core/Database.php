@@ -38,6 +38,7 @@ class Database {
                 }
                 if ($c && !mysqli_connect_errno()) {
                     @mysqli_set_charset($c, 'utf8mb4');
+                    @mysqli_query($c, "SET time_zone = '+05:30'");
                     self::$instances['con'] = $c;
                     $GLOBALS['con'] = $c;
                     $GLOBALS['conn'] = $c;
@@ -55,6 +56,7 @@ class Database {
                 }
                 if ($c3 && !mysqli_connect_errno()) {
                     @mysqli_set_charset($c3, 'utf8mb4');
+                    @mysqli_query($c3, "SET time_zone = '+05:30'");
                     self::$instances['con3'] = $c3;
                     $GLOBALS['con3'] = $c3;
                     return $c3;
@@ -67,6 +69,7 @@ class Database {
                 }
                 if ($c_child && !mysqli_connect_errno()) {
                     @mysqli_set_charset($c_child, 'utf8mb4');
+                    @mysqli_query($c_child, "SET time_zone = '+05:30'");
                     self::$instances[$type] = $c_child;
                     self::$instances['woo'] = $c_child;
                     self::$instances['child'] = $c_child;
