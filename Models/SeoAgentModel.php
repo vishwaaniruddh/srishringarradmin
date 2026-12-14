@@ -674,10 +674,36 @@ class SeoAgentModel
         return $rows;
     }
 
+    private function sanitizeBlogTitleForTable(string $title): string
+    {
+        // blogs table is latin1 in legacy DB: map common Unicode punctuation cleanly before saving
+        $title = strtr($title, [
+            "\xE2\x82\xB9" => 'Rs. ',
+            "\xE2\x80\x94" => ' - ',
+            "\xE2\x80\x93" => '-',
+            "\xE2\x80\x98" => "'",
+            "\xE2\x80\x99" => "'",
+            "\xE2\x80\x9C" => '"',
+            "\xE2\x80\x9D" => '"',
+            "\xE2\x80\xA2" => '|',
+        ]);
+        $title = preg_replace('/[^\x09\x0A\x0D\x20-\xFF]/u', '', $title) ?? $title;
+        return substr(trim($title), 0, 255);
+    }
+
+    private function encodeHtmlEntitiesForLatin1(string $html): string
+    {
+        if (function_exists('mb_encode_numericentity')) {
+            return mb_encode_numericentity($html, [0x100, 0x10FFFF, 0, 0x1FFFFF], 'UTF-8');
+        }
+        return str_replace(["\xE2\x82\xB9", "\xE2\x80\x94", "\xE2\x80\x93"], ['&#8377;', '&mdash;', '&ndash;'], $html);
+    }
+
     public function saveBlogPost(string $title, string $contentHtml, string $slug, int $publish = 0, string $image = ''): int
     {
         if (!$this->db) return 0;
-        $title = substr(trim($title), 0, 255);
+        $title = $this->sanitizeBlogTitleForTable($title);
+        $contentHtml = $this->encodeHtmlEntitiesForLatin1($contentHtml);
         $slug = substr(trim($slug), 0, 255);
         $image = substr(trim($image), 0, 255);
         $site = 'ss';
@@ -695,7 +721,8 @@ class SeoAgentModel
     public function updateBlogPost(int $id, string $title, string $contentHtml, string $slug, string $image, int $publish): bool
     {
         if (!$this->db || $id <= 0) return false;
-        $title = substr(trim($title), 0, 255);
+        $title = $this->sanitizeBlogTitleForTable($title);
+        $contentHtml = $this->encodeHtmlEntitiesForLatin1($contentHtml);
         $slug = substr(trim($slug), 0, 255);
         $image = substr(trim($image), 0, 255);
         $publish = $publish ? 1 : 0;

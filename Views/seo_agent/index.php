@@ -381,6 +381,7 @@
                                     <table class="shadcn-table">
                                         <thead>
                                             <tr>
+                                                <th style="width:42px;">#</th>
                                                 <th style="width:120px;">Status</th>
                                                 <th>Task &amp; Plain-English Meaning</th>
                                                 <th style="width:76px;">Priority</th>
@@ -388,8 +389,9 @@
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            <?php foreach ($tasks as $t): ?>
+                                            <?php foreach ($tasks as $tIdx => $t): ?>
                                                 <tr>
+                                                    <td class="text-xs font-mono text-slate-500"><?php echo $tIdx + 1; ?></td>
                                                     <td>
                                                         <select class="shadcn-select text-xs py-1 px-2 task-status-select" data-id="<?php echo (int)$t['id']; ?>">
                                                             <option value="pending" <?php echo $t['status'] === 'pending' ? 'selected' : ''; ?>>Pending</option>

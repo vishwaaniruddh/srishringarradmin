@@ -464,8 +464,8 @@ class SeoGeminiService
             $sale = (float)($p['sales_price'] ?? 0);
 
             $priceBadges = [];
-            if ($rent > 0) $priceBadges[] = 'Rent ₹' . number_format($rent);
-            if ($sale > 0) $priceBadges[] = 'Buy ₹' . number_format($sale);
+            if ($rent > 0) $priceBadges[] = 'Rent &#8377;' . number_format($rent);
+            if ($sale > 0) $priceBadges[] = 'Buy &#8377;' . number_format($sale);
             $priceText = !empty($priceBadges) ? implode(' &bull; ', $priceBadges) : 'Available Online &amp; In-Store';
 
             $cardsHtml .= "<a href=\"{$prodUrl}\" class=\"blog-product-card\" target=\"_blank\" rel=\"noopener\">"

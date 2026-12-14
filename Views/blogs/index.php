@@ -858,8 +858,8 @@
                 refreshCoverPreview();
             } else {
                 const prices = [];
-                if (parseFloat(p.rent_price) > 0) prices.push('Rent ₹' + Number(p.rent_price).toLocaleString('en-IN'));
-                if (parseFloat(p.sales_price) > 0) prices.push('Buy ₹' + Number(p.sales_price).toLocaleString('en-IN'));
+                if (parseFloat(p.rent_price) > 0) prices.push('Rent &#8377;' + Number(p.rent_price).toLocaleString('en-IN'));
+                if (parseFloat(p.sales_price) > 0) prices.push('Buy &#8377;' + Number(p.sales_price).toLocaleString('en-IN'));
                 const cardHtml = `\n<div class="blog-product-showcase"><div class="blog-product-grid"><a href="${p.product_url}" class="blog-product-card" target="_blank" rel="noopener"><div class="blog-product-thumb"><img src="${p.image_url}" alt="${p.name}" loading="lazy" /></div><div class="blog-product-info"><span class="blog-product-cat">${p.category_name}</span><strong class="blog-product-name">${p.name}</strong><span class="blog-product-price">${prices.join(' &bull; ')}</span><span class="blog-product-cta">View Look &rarr;</span></div></a></div></div>\n`;
                 const start = contentEl.selectionStart || contentEl.value.length;
                 contentEl.value = contentEl.value.slice(0, start) + cardHtml + contentEl.value.slice(contentEl.selectionEnd || start);
@@ -887,7 +887,15 @@
             const data = await res.json();
             if (data.ok) {
                 const row = document.getElementById('blogRow-' + id);
-                if (row) row.remove();
+                if (row) {
+                    const tbody = row.parentElement;
+                    row.remove();
+                    if (tbody) {
+                        Array.from(tbody.querySelectorAll('tr')).forEach((tr, i) => {
+                            if (tr.children[0]) tr.children[0].textContent = String(i + 1);
+                        });
+                    }
+                }
             }
         };
     })();
