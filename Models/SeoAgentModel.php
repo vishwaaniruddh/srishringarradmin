@@ -1,0 +1,926 @@
+<?php
+namespace Models;
+
+use Core\Database;
+
+class SeoAgentModel
+{
+    private $db;
+    public string $lastQueryError = '';
+
+    public function __construct()
+    {
+        $this->db = Database::getConnection('con');
+        if ($this->db) {
+            $this->ensureAgentTables();
+        }
+    }
+
+    public function hasConnection(): bool
+    {
+        return (bool)$this->db;
+    }
+
+    private function ensureAgentTables(): void
+    {
+        $sqlTasks = "CREATE TABLE IF NOT EXISTS `seo_agent_tasks` (
+            `id` int(11) NOT NULL AUTO_INCREMENT,
+            `phase` varchar(80) NOT NULL,
+            `task_key` varchar(100) NOT NULL,
+            `title` varchar(255) NOT NULL,
+            `description` text DEFAULT NULL,
+            `action_tab` varchar(50) DEFAULT 'overview',
+            `priority` enum('high','medium','low') DEFAULT 'medium',
+            `status` enum('pending','in_progress','done') DEFAULT 'pending',
+            `ai_notes` text DEFAULT NULL,
+            `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_task_key` (`task_key`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+        @mysqli_query($this->db, $sqlTasks);
+
+        $sqlLogs = "CREATE TABLE IF NOT EXISTS `seo_agent_logs` (
+            `id` int(11) NOT NULL AUTO_INCREMENT,
+            `action_type` varchar(80) NOT NULL,
+            `target_ref` varchar(150) DEFAULT NULL,
+            `summary` varchar(500) DEFAULT NULL,
+            `model_requested` varchar(80) DEFAULT NULL,
+            `model_used` varchar(80) DEFAULT NULL,
+            `fallback_chain` text DEFAULT NULL,
+            `status` varchar(30) DEFAULT 'success',
+            `generated_payload` longtext DEFAULT NULL,
+            `saved_payload` longtext DEFAULT NULL,
+            `saved_tables` varchar(255) DEFAULT NULL,
+            `tokens_used` int(11) DEFAULT 0,
+            `latency_ms` int(11) DEFAULT 0,
+            `error_message` text DEFAULT NULL,
+            `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+            PRIMARY KEY (`id`),
+            KEY `idx_created` (`created_at`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+        @mysqli_query($this->db, $sqlLogs);
+
+        // Migrate existing seo_agent_logs columns if table already existed from earlier version
+        $existingCols = [];
+        $colRes = @mysqli_query($this->db, "SHOW COLUMNS FROM seo_agent_logs");
+        if ($colRes) {
+            while ($c = mysqli_fetch_assoc($colRes)) {
+                $existingCols[$c['Field']] = true;
+            }
+        }
+        $alterCols = [
+            'model_requested' => "ALTER TABLE seo_agent_logs ADD COLUMN model_requested varchar(80) DEFAULT NULL AFTER summary",
+            'fallback_chain' => "ALTER TABLE seo_agent_logs ADD COLUMN fallback_chain text DEFAULT NULL AFTER model_used",
+            'status' => "ALTER TABLE seo_agent_logs ADD COLUMN status varchar(30) DEFAULT 'success' AFTER fallback_chain",
+            'generated_payload' => "ALTER TABLE seo_agent_logs ADD COLUMN generated_payload longtext DEFAULT NULL AFTER status",
+            'saved_payload' => "ALTER TABLE seo_agent_logs ADD COLUMN saved_payload longtext DEFAULT NULL AFTER generated_payload",
+            'saved_tables' => "ALTER TABLE seo_agent_logs ADD COLUMN saved_tables varchar(255) DEFAULT NULL AFTER saved_payload",
+            'latency_ms' => "ALTER TABLE seo_agent_logs ADD COLUMN latency_ms int(11) DEFAULT 0 AFTER tokens_used",
+            'error_message' => "ALTER TABLE seo_agent_logs ADD COLUMN error_message text DEFAULT NULL AFTER latency_ms",
+        ];
+        foreach ($alterCols as $col => $ddl) {
+            if (!isset($existingCols[$col])) {
+                @mysqli_query($this->db, $ddl);
+            }
+        }
+
+        $cntRes = @mysqli_query($this->db, "SELECT COUNT(*) AS cnt FROM seo_agent_tasks");
+        $cntRow = $cntRes ? mysqli_fetch_assoc($cntRes) : ['cnt' => 0];
+        if ((int)($cntRow['cnt'] ?? 0) === 0) {
+            $this->seedChecklistTasks();
+        }
+    }
+
+    private function seedChecklistTasks(): void
+    {
+        $tasks = [
+            ['1. Onboarding & Tracking', 'onb_gsc_sitemap', 'Verify GSC Property & Submit XML Sitemap', 'Confirm srishringarr.com in Google Search Console and submit dynamic sitemap.xml.', 'technical', 'high'],
+            ['1. Onboarding & Tracking', 'onb_ga4_events', 'Track Rent, Buy & WhatsApp Conversions in GA4', 'Configure conversion events for Rent clicks, Buy checkout, and Mumbai showroom inquiries.', 'technical', 'high'],
+            ['1. Onboarding & Tracking', 'onb_gbp_claim', 'Claim & Audit Google Business Profile (Vile Parle)', 'Verify showroom address, phone, hours, and Rental/Bridal categories on Google Maps.', 'schema', 'high'],
+
+            ['2. Technical SEO', 'tech_js_render', 'Verify JS Rendering & Indexability in GSC', 'Ensure Googlebot sees rendered product titles, prices, and descriptions via URL Inspection.', 'technical', 'high'],
+            ['2. Technical SEO', 'tech_canonicals_robots', 'Audit robots.txt, Canonicals & Parameter URLs', 'Block filter/days= duplicate URLs and enforce clean canonical URLs across products.', 'technical', 'high'],
+            ['2. Technical SEO', 'tech_images_cwv', 'Fix Small/Blurry Thumbnails & Core Web Vitals', 'Upgrade 150x200 thumbnails, convert heavy PNGs to WebP, and keep Mobile LCP < 2.5s.', 'technical', 'medium'],
+
+            ['3. Keyword Strategy', 'kw_3bucket_plan', 'Build 3-Bucket Keyword Plan (Rent, Buy, Guides)', 'Separate local Mumbai rental keywords from pan-India purchase and blog keywords.', 'keywords', 'high'],
+
+            ['4. On-Page & Catalog', 'cat_fix_placeholders', 'Fix Placeholder Product Names & Thin Descriptions', 'Replace weak names (like "1") and write descriptive Rent + Buy titles & descriptions.', 'products', 'high'],
+            ['4. On-Page & Catalog', 'cat_meta_tags', 'Optimize Meta Titles, Descriptions & Keywords', 'Populate unique <=60 char titles and <=155 char descriptions across all active SKUs.', 'products', 'high'],
+            ['4. On-Page & Catalog', 'cat_landing_copy', 'Write Category Landing Copy & Mumbai Local Pages', 'Add 180-250 word SEO copy + FAQs to Lehenga Choli, Evening Gowns & Bridal Jewellery.', 'keywords', 'medium'],
+
+            ['5. Structured Data', 'sch_product_local', 'Deploy Product + Offer, LocalBusiness & FAQ Schema', 'Validate JSON-LD rich snippets for Rent/Buy prices, stock, and Mumbai showroom.', 'schema', 'high'],
+
+            ['6. Local SEO (GBP)', 'loc_reviews_posts', 'Run Weekly GBP Posts & Customer Review Workflow', 'Publish weekly Mumbai showroom updates and collect keyword-rich bride reviews.', 'schema', 'medium'],
+
+            ['7. Content & Blogs', 'cnt_blog_calendar', 'Publish Bridal Styling & Rental Guide Blogs', 'Publish 2-4 SEO blogs/month targeting wedding outfit pairing & rental tips.', 'blogs', 'medium'],
+            ['7. Content & Blogs', 'cnt_backlinks', 'Build Quality Wedding Directory Links (No Spam)', 'List on WedMeGood, WeddingWire India, and Mumbai fashion directories.', 'overview', 'low'],
+        ];
+
+        $stmt = mysqli_prepare($this->db, "INSERT IGNORE INTO seo_agent_tasks (phase, task_key, title, description, action_tab, priority) VALUES (?, ?, ?, ?, ?, ?)");
+        if ($stmt) {
+            foreach ($tasks as $t) {
+                mysqli_stmt_bind_param($stmt, "ssssss", $t[0], $t[1], $t[2], $t[3], $t[4], $t[5]);
+                @mysqli_stmt_execute($stmt);
+            }
+            mysqli_stmt_close($stmt);
+        }
+    }
+
+    public function getChecklistTasks(): array
+    {
+        if (!$this->db) return [];
+        $res = @mysqli_query($this->db, "SELECT * FROM seo_agent_tasks ORDER BY id ASC");
+        $rows = [];
+        if ($res) {
+            while ($r = mysqli_fetch_assoc($res)) {
+                $rows[] = $r;
+            }
+        }
+        return $rows;
+    }
+
+    public function updateChecklistTask(int $id, string $status, ?string $aiNotes = null): bool
+    {
+        if (!$this->db) return false;
+        if (!in_array($status, ['pending', 'in_progress', 'done'], true)) return false;
+
+        if ($aiNotes !== null) {
+            $stmt = mysqli_prepare($this->db, "UPDATE seo_agent_tasks SET status = ?, ai_notes = ? WHERE id = ?");
+            mysqli_stmt_bind_param($stmt, "ssi", $status, $aiNotes, $id);
+        } else {
+            $stmt = mysqli_prepare($this->db, "UPDATE seo_agent_tasks SET status = ? WHERE id = ?");
+            mysqli_stmt_bind_param($stmt, "si", $status, $id);
+        }
+        $ok = $stmt ? @mysqli_stmt_execute($stmt) : false;
+        if ($stmt) mysqli_stmt_close($stmt);
+        return $ok;
+    }
+
+    public function logAction(array $entry): int
+    {
+        if (!$this->db) return 0;
+
+        $actionType = (string)($entry['action_type'] ?? 'seo_call');
+        $targetRef = substr((string)($entry['target_ref'] ?? ''), 0, 150);
+        $summary = substr((string)($entry['summary'] ?? ''), 0, 490);
+        $modelRequested = substr((string)($entry['model_requested'] ?? ''), 0, 80);
+        $modelUsed = substr((string)($entry['model_used'] ?? ''), 0, 80);
+        $fallbackChain = is_string($entry['fallback_chain'] ?? null)
+            ? $entry['fallback_chain']
+            : json_encode($entry['fallback_chain'] ?? [], JSON_UNESCAPED_UNICODE);
+        $status = substr((string)($entry['status'] ?? 'success'), 0, 30);
+        $generatedPayload = is_string($entry['generated_payload'] ?? null)
+            ? $entry['generated_payload']
+            : json_encode($entry['generated_payload'] ?? null, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        $savedPayload = is_string($entry['saved_payload'] ?? null)
+            ? $entry['saved_payload']
+            : json_encode($entry['saved_payload'] ?? null, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        $savedTables = substr((string)($entry['saved_tables'] ?? ''), 0, 255);
+        $tokens = (int)($entry['tokens_used'] ?? 0);
+        $latencyMs = (int)($entry['latency_ms'] ?? 0);
+        $errorMessage = (string)($entry['error_message'] ?? '');
+
+        $sql = "INSERT INTO seo_agent_logs (
+            action_type, target_ref, summary, model_requested, model_used,
+            fallback_chain, status, generated_payload, saved_payload, saved_tables,
+            tokens_used, latency_ms, error_message
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        $stmt = mysqli_prepare($this->db, $sql);
+        if (!$stmt) return 0;
+        mysqli_stmt_bind_param(
+            $stmt,
+            "ssssssssssiis",
+            $actionType,
+            $targetRef,
+            $summary,
+            $modelRequested,
+            $modelUsed,
+            $fallbackChain,
+            $status,
+            $generatedPayload,
+            $savedPayload,
+            $savedTables,
+            $tokens,
+            $latencyMs,
+            $errorMessage
+        );
+        $ok = @mysqli_stmt_execute($stmt);
+        $id = $ok ? (int)mysqli_insert_id($this->db) : 0;
+        mysqli_stmt_close($stmt);
+        return $id;
+    }
+
+    public function getRecentLogs(int $limit = 50, string $statusFilter = 'all'): array
+    {
+        if (!$this->db) return [];
+        $limit = max(1, min(200, $limit));
+        $where = '';
+        if (in_array($statusFilter, ['success', 'fallback_success', 'error'], true)) {
+            $esc = mysqli_real_escape_string($this->db, $statusFilter);
+            $where = "WHERE status = '{$esc}'";
+        }
+        $res = @mysqli_query($this->db, "SELECT * FROM seo_agent_logs {$where} ORDER BY id DESC LIMIT {$limit}");
+        $rows = [];
+        if ($res) {
+            while ($r = mysqli_fetch_assoc($res)) {
+                $rows[] = $r;
+            }
+        }
+        return $rows;
+    }
+
+    public function getCatalogHealthStats(): array
+    {
+        $stats = [
+            'db_connected' => $this->hasConnection(),
+            'total_products' => 0,
+            'jewellery_count' => 0,
+            'garments_count' => 0,
+            'weak_names' => 0,
+            'missing_meta_title' => 0,
+            'missing_meta_desc' => 0,
+            'missing_keywords' => 0,
+            'weak_descriptions' => 0,
+            'missing_images' => 0,
+            'optimized_products' => 0,
+            'seo_meta_pages' => 0,
+            'saved_keywords_count' => 0,
+            'published_blogs_count' => 0,
+            'total_blogs_count' => 0,
+            'health_score' => 0,
+        ];
+        if (!$this->db) return $stats;
+
+        $q1 = "SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN TRIM(IFNULL(product_name,'')) = '' OR CHAR_LENGTH(TRIM(product_name)) < 6 OR TRIM(product_name) REGEXP '^[0-9]+$' THEN 1 ELSE 0 END) AS weak_names,
+            SUM(CASE WHEN TRIM(IFNULL(meta_title,'')) = '' THEN 1 ELSE 0 END) AS missing_mt,
+            SUM(CASE WHEN TRIM(IFNULL(meta_description,'')) = '' THEN 1 ELSE 0 END) AS missing_md,
+            SUM(CASE WHEN TRIM(IFNULL(meta_keywords,'')) = '' AND TRIM(IFNULL(ss_seo_keywords,'')) = '' THEN 1 ELSE 0 END) AS missing_kw,
+            SUM(CASE WHEN CHAR_LENGTH(TRIM(IFNULL(product_desc,''))) < 40 THEN 1 ELSE 0 END) AS weak_desc,
+            SUM(CASE WHEN TRIM(IFNULL(product_image,'')) = '' AND NOT EXISTS (SELECT 1 FROM product_images_new pin WHERE pin.product_id = p.product_id) THEN 1 ELSE 0 END) AS missing_img,
+            SUM(CASE WHEN TRIM(IFNULL(meta_title,'')) <> '' AND TRIM(IFNULL(meta_description,'')) <> '' THEN 1 ELSE 0 END) AS optimized_cnt
+            FROM product p";
+        $r1 = @mysqli_query($this->db, $q1);
+        $j = $r1 ? mysqli_fetch_assoc($r1) : [];
+
+        $q2 = "SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN TRIM(IFNULL(gproduct_name,'')) = '' OR CHAR_LENGTH(TRIM(gproduct_name)) < 6 OR TRIM(gproduct_name) REGEXP '^[0-9]+$' THEN 1 ELSE 0 END) AS weak_names,
+            SUM(CASE WHEN TRIM(IFNULL(meta_title,'')) = '' THEN 1 ELSE 0 END) AS missing_mt,
+            SUM(CASE WHEN TRIM(IFNULL(meta_description,'')) = '' THEN 1 ELSE 0 END) AS missing_md,
+            SUM(CASE WHEN TRIM(IFNULL(meta_keywords,'')) = '' AND TRIM(IFNULL(ss_seo_keywords,'')) = '' THEN 1 ELSE 0 END) AS missing_kw,
+            SUM(CASE WHEN CHAR_LENGTH(TRIM(IFNULL(gproduct_desc,''))) < 40 THEN 1 ELSE 0 END) AS weak_desc,
+            SUM(CASE WHEN TRIM(IFNULL(gproduct_image,'')) = '' AND NOT EXISTS (SELECT 1 FROM product_images_new pin WHERE pin.gproduct_id = gp.gproduct_id) THEN 1 ELSE 0 END) AS missing_img,
+            SUM(CASE WHEN TRIM(IFNULL(meta_title,'')) <> '' AND TRIM(IFNULL(meta_description,'')) <> '' THEN 1 ELSE 0 END) AS optimized_cnt
+            FROM garment_product gp";
+        $r2 = @mysqli_query($this->db, $q2);
+        $g = $r2 ? mysqli_fetch_assoc($r2) : [];
+
+        $stats['jewellery_count'] = (int)($j['total'] ?? 0);
+        $stats['garments_count'] = (int)($g['total'] ?? 0);
+        $stats['total_products'] = $stats['jewellery_count'] + $stats['garments_count'];
+        $stats['weak_names'] = (int)($j['weak_names'] ?? 0) + (int)($g['weak_names'] ?? 0);
+        $stats['missing_meta_title'] = (int)($j['missing_mt'] ?? 0) + (int)($g['missing_mt'] ?? 0);
+        $stats['missing_meta_desc'] = (int)($j['missing_md'] ?? 0) + (int)($g['missing_md'] ?? 0);
+        $stats['missing_keywords'] = (int)($j['missing_kw'] ?? 0) + (int)($g['missing_kw'] ?? 0);
+        $stats['weak_descriptions'] = (int)($j['weak_desc'] ?? 0) + (int)($g['weak_desc'] ?? 0);
+        $stats['missing_images'] = (int)($j['missing_img'] ?? 0) + (int)($g['missing_img'] ?? 0);
+        $stats['optimized_products'] = (int)($j['optimized_cnt'] ?? 0) + (int)($g['optimized_cnt'] ?? 0);
+
+        $rMeta = @mysqli_query($this->db, "SELECT COUNT(*) AS cnt FROM seo_meta");
+        if ($rMeta && ($row = mysqli_fetch_assoc($rMeta))) $stats['seo_meta_pages'] = (int)$row['cnt'];
+
+        $rKw = @mysqli_query($this->db, "SELECT COUNT(*) AS cnt FROM seokeywords");
+        if ($rKw && ($row = mysqli_fetch_assoc($rKw))) $stats['saved_keywords_count'] = (int)$row['cnt'];
+
+        $rBlog = @mysqli_query($this->db, "SELECT COUNT(*) AS total, SUM(CASE WHEN isPublished = 1 THEN 1 ELSE 0 END) AS pub FROM blogs");
+        if ($rBlog && ($row = mysqli_fetch_assoc($rBlog))) {
+            $stats['total_blogs_count'] = (int)$row['total'];
+            $stats['published_blogs_count'] = (int)($row['pub'] ?? 0);
+        }
+
+        if ($stats['total_products'] > 0) {
+            $totalChecks = $stats['total_products'] * 5;
+            $failures = $stats['weak_names'] + $stats['missing_meta_title'] + $stats['missing_meta_desc'] + $stats['missing_keywords'] + $stats['weak_descriptions'];
+            $stats['health_score'] = max(0, min(100, (int)round((($totalChecks - $failures) / $totalChecks) * 100)));
+        }
+
+        return $stats;
+    }
+
+    /**
+     * Build simple, plain-English "What to do next" recommendations based on live DB numbers.
+     */
+    public function getSmartRecommendations(array $health): array
+    {
+        $recs = [];
+
+        if (($health['weak_names'] ?? 0) > 0) {
+            $recs[] = [
+                'priority' => 'Step 1 — Urgent',
+                'title' => "Fix {$health['weak_names']} products with placeholder or tiny names (like '1')",
+                'why' => 'Google cannot understand or rank products named "1" or empty. Gemini will read the SKU/category/price and write clear, searchable Rent & Buy titles.',
+                'cta' => 'Open Weak Names Queue',
+                'tab' => 'products',
+                'filter' => 'weak_names',
+            ];
+        }
+
+        if (($health['missing_meta_title'] ?? 0) > 0) {
+            $recs[] = [
+                'priority' => 'Step 2 — High Impact',
+                'title' => "Generate SEO titles & descriptions for " . number_format($health['missing_meta_title']) . " products",
+                'why' => 'Only ' . number_format($health['optimized_products'] ?? 0) . ' products currently have full SEO meta tags. Adding Meta Titles & Descriptions increases clicks from Google for both Rent and Buy searches.',
+                'cta' => 'Run Product Auto-SEO',
+                'tab' => 'products',
+                'filter' => 'needs_seo',
+            ];
+        }
+
+        if (($health['saved_keywords_count'] ?? 0) < 15) {
+            $recs[] = [
+                'priority' => 'Step 3 — Local Rentals',
+                'title' => "Research & save Mumbai Rent + Buy keywords ({$health['saved_keywords_count']} saved so far)",
+                'why' => 'Customers search "bridal lehenga on rent in Mumbai" or "kundan set on rent". Saving keywords gives your team exact terms to target on category & product pages.',
+                'cta' => 'Research Keywords Now',
+                'tab' => 'keywords',
+                'filter' => '',
+            ];
+        }
+
+        if (($health['seo_meta_pages'] ?? 0) < 8) {
+            $recs[] = [
+                'priority' => 'Step 4 — Category Pages',
+                'title' => 'Optimize Category & Mumbai Rental Landing Pages',
+                'why' => 'Category pages (Lehenga Choli, Evening Gowns, Kundan Sets) win the highest-volume Google searches. Generate H1s, intro copy, and FAQs and save to seo_meta.',
+                'cta' => 'Optimize Categories',
+                'tab' => 'keywords',
+                'filter' => '',
+            ];
+        }
+
+        $recs[] = [
+            'priority' => 'Step 5 — Website & Technical',
+            'title' => 'Verify live srishringarr.com pages, Sitemap & Schema',
+            'why' => 'Run a live Googlebot audit on your homepage or product URLs and download an updated sitemap.xml to submit to Google Search Console.',
+            'cta' => 'Run Live Audit',
+            'tab' => 'technical',
+            'filter' => '',
+        ];
+
+        return $recs;
+    }
+
+    public function getProductsNeedingSeo(string $filter = 'needs_seo', string $type = 'all', string $search = '', int $limit = 40): array
+    {
+        if (!$this->db) return [];
+        $this->lastQueryError = '';
+        $limit = max(1, min(200, $limit));
+        $searchEsc = mysqli_real_escape_string($this->db, trim($search));
+
+        $whereJ = "1=1";
+        $whereG = "1=1";
+        if ($filter === 'weak_names') {
+            $whereJ .= " AND (TRIM(IFNULL(p.product_name,'')) = '' OR CHAR_LENGTH(TRIM(p.product_name)) < 6 OR TRIM(p.product_name) REGEXP '^[0-9]+$')";
+            $whereG .= " AND (TRIM(IFNULL(gp.gproduct_name,'')) = '' OR CHAR_LENGTH(TRIM(gp.gproduct_name)) < 6 OR TRIM(gp.gproduct_name) REGEXP '^[0-9]+$')";
+        } elseif ($filter === 'missing_meta') {
+            $whereJ .= " AND (TRIM(IFNULL(p.meta_title,'')) = '' OR TRIM(IFNULL(p.meta_description,'')) = '')";
+            $whereG .= " AND (TRIM(IFNULL(gp.meta_title,'')) = '' OR TRIM(IFNULL(gp.meta_description,'')) = '')";
+        } elseif ($filter === 'optimized') {
+            $whereJ .= " AND TRIM(IFNULL(p.meta_title,'')) <> '' AND TRIM(IFNULL(p.meta_description,'')) <> ''";
+            $whereG .= " AND TRIM(IFNULL(gp.meta_title,'')) <> '' AND TRIM(IFNULL(gp.meta_description,'')) <> ''";
+        } elseif ($filter === 'needs_seo') {
+            $whereJ .= " AND (TRIM(IFNULL(p.meta_title,'')) = '' OR TRIM(IFNULL(p.meta_description,'')) = '' OR CHAR_LENGTH(TRIM(IFNULL(p.product_name,''))) < 6 OR TRIM(IFNULL(p.product_name,'')) REGEXP '^[0-9]+$')";
+            $whereG .= " AND (TRIM(IFNULL(gp.meta_title,'')) = '' OR TRIM(IFNULL(gp.meta_description,'')) = '' OR CHAR_LENGTH(TRIM(IFNULL(gp.gproduct_name,''))) < 6 OR TRIM(IFNULL(gp.gproduct_name,'')) REGEXP '^[0-9]+$')";
+        }
+
+        if ($searchEsc !== '') {
+            $whereJ .= " AND (p.product_code LIKE '%{$searchEsc}%' OR p.product_name LIKE '%{$searchEsc}%')";
+            $whereG .= " AND (gp.gproduct_code LIKE '%{$searchEsc}%' OR gp.gproduct_name LIKE '%{$searchEsc}%')";
+        }
+
+        $queries = [];
+        if ($type === 'all' || $type === 'jewellery') {
+            $queries[] = "SELECT CONVERT('jewellery' USING utf8mb4) AS type,
+                p.product_id AS id,
+                CONVERT(IFNULL(p.product_code,'') USING utf8mb4) AS code,
+                CONVERT(IFNULL(p.product_name,'') USING utf8mb4) AS name,
+                CONVERT(IFNULL(p.product_desc,'') USING utf8mb4) AS description,
+                CONVERT(IFNULL(p.short_desc,'') USING utf8mb4) AS short_desc,
+                CONVERT(IFNULL(p.meta_title,'') USING utf8mb4) AS meta_title,
+                CONVERT(IFNULL(p.meta_description,'') USING utf8mb4) AS meta_description,
+                CONVERT(IFNULL(p.meta_keywords,'') USING utf8mb4) AS meta_keywords,
+                CONVERT(IFNULL(p.ss_seo_keywords,'') USING utf8mb4) AS ss_seo_keywords,
+                CONVERT(IFNULL(p.rent_price,'') USING utf8mb4) AS rent_price,
+                CONVERT(IFNULL(p.sales_price,'') USING utf8mb4) AS sales_price,
+                CONVERT(IFNULL(p.availability,'both') USING utf8mb4) AS availability,
+                CONVERT(IFNULL(p.brand_color,'') USING utf8mb4) AS brand_color,
+                CONVERT(IFNULL(js.categories_name, 'Jewellery') USING utf8mb4) AS category_name,
+                CONVERT(COALESCE((SELECT pin.img_name FROM product_images_new pin WHERE pin.product_id = p.product_id ORDER BY pin.rank ASC, pin.id ASC LIMIT 1), IFNULL(p.product_image,'')) USING utf8mb4) AS image
+                FROM product p
+                LEFT JOIN jewel_subcat js ON p.categories_id = js.subcat_id
+                WHERE {$whereJ}";
+        }
+        if ($type === 'all' || $type === 'garments') {
+            $queries[] = "SELECT CONVERT('garments' USING utf8mb4) AS type,
+                gp.gproduct_id AS id,
+                CONVERT(IFNULL(gp.gproduct_code,'') USING utf8mb4) AS code,
+                CONVERT(IFNULL(gp.gproduct_name,'') USING utf8mb4) AS name,
+                CONVERT(IFNULL(gp.gproduct_desc,'') USING utf8mb4) AS description,
+                CONVERT(IFNULL(gp.short_desc,'') USING utf8mb4) AS short_desc,
+                CONVERT(IFNULL(gp.meta_title,'') USING utf8mb4) AS meta_title,
+                CONVERT(IFNULL(gp.meta_description,'') USING utf8mb4) AS meta_description,
+                CONVERT(IFNULL(gp.meta_keywords,'') USING utf8mb4) AS meta_keywords,
+                CONVERT(IFNULL(gp.ss_seo_keywords,'') USING utf8mb4) AS ss_seo_keywords,
+                CONVERT(IFNULL(gp.rent_price,'') USING utf8mb4) AS rent_price,
+                CONVERT(IFNULL(gp.sales_price,'') USING utf8mb4) AS sales_price,
+                CONVERT(IFNULL(gp.availability,'both') USING utf8mb4) AS availability,
+                CONVERT(IFNULL(gp.brand_color,'') USING utf8mb4) AS brand_color,
+                CONVERT(IFNULL(g.name, 'Apparel') USING utf8mb4) AS category_name,
+                CONVERT(COALESCE((SELECT pin.img_name FROM product_images_new pin WHERE pin.gproduct_id = gp.gproduct_id ORDER BY pin.rank ASC, pin.id ASC LIMIT 1), IFNULL(gp.gproduct_image,'')) USING utf8mb4) AS image
+                FROM garment_product gp
+                LEFT JOIN garments g ON gp.garment_id = g.garment_id
+                WHERE {$whereG}";
+        }
+
+        $sql = implode(" UNION ALL ", $queries) . " ORDER BY id DESC LIMIT {$limit}";
+        $res = @mysqli_query($this->db, $sql);
+        if (!$res) {
+            $this->lastQueryError = mysqli_error($this->db);
+            return [];
+        }
+        $rows = [];
+        while ($r = mysqli_fetch_assoc($res)) {
+            $rows[] = $r;
+        }
+        return $rows;
+    }
+
+    public function getProductForSeo(int $id, string $type): ?array
+    {
+        if (!$this->db) return null;
+        if ($type === 'garments') {
+            $sql = "SELECT 'garments' AS type, gp.gproduct_id AS id, gp.gproduct_code AS code, gp.gproduct_name AS name,
+                gp.gproduct_desc AS description, gp.short_desc, gp.meta_title, gp.meta_description, gp.meta_keywords,
+                gp.ss_seo_keywords, gp.rent_price, gp.sales_price, gp.availability, gp.brand_color,
+                IFNULL(g.name, 'Designer Outfit') AS category_name,
+                COALESCE((SELECT pin.img_name FROM product_images_new pin WHERE pin.gproduct_id = gp.gproduct_id ORDER BY pin.rank ASC, pin.id ASC LIMIT 1), gp.gproduct_image) AS image
+                FROM garment_product gp
+                LEFT JOIN garments g ON gp.garment_id = g.garment_id
+                WHERE gp.gproduct_id = ? LIMIT 1";
+        } else {
+            $sql = "SELECT 'jewellery' AS type, p.product_id AS id, p.product_code AS code, p.product_name AS name,
+                p.product_desc AS description, p.short_desc, p.meta_title, p.meta_description, p.meta_keywords,
+                p.ss_seo_keywords, p.rent_price, p.sales_price, p.availability, p.brand_color,
+                IFNULL(js.categories_name, 'Bridal Jewellery') AS category_name,
+                COALESCE((SELECT pin.img_name FROM product_images_new pin WHERE pin.product_id = p.product_id ORDER BY pin.rank ASC, pin.id ASC LIMIT 1), p.product_image) AS image
+                FROM product p
+                LEFT JOIN jewel_subcat js ON p.categories_id = js.subcat_id
+                WHERE p.product_id = ? LIMIT 1";
+        }
+        $stmt = mysqli_prepare($this->db, $sql);
+        if (!$stmt) return null;
+        mysqli_stmt_bind_param($stmt, "i", $id);
+        mysqli_stmt_execute($stmt);
+        $res = mysqli_stmt_get_result($stmt);
+        $row = $res ? mysqli_fetch_assoc($res) : null;
+        mysqli_stmt_close($stmt);
+        return $row ?: null;
+    }
+
+    /**
+     * Save optimized SEO fields to `product` / `garment_product` and `seo_meta`.
+     * Returns ['ok' => bool, 'saved_fields' => array, 'tables' => string, 'error' => string].
+     */
+    public function saveProductSeo(int $id, string $type, array $seo, bool $updateNameAndDesc = true): array
+    {
+        if (!$this->db) return ['ok' => false, 'saved_fields' => [], 'tables' => '', 'error' => 'No DB connection'];
+
+        $metaTitle = substr(trim((string)($seo['meta_title'] ?? '')), 0, 250);
+        $metaDesc = trim((string)($seo['meta_description'] ?? ''));
+        $metaKeywords = trim((string)($seo['meta_keywords'] ?? ''));
+        $focusKw = substr(trim((string)($seo['focus_keyword'] ?? '')), 0, 255);
+        $shortDesc = substr(trim((string)($seo['short_desc'] ?? '')), 0, 250);
+        $score = max(0, min(100, (int)($seo['seo_score'] ?? 88)));
+
+        $existing = $this->getProductForSeo($id, $type);
+        if (!$existing) return ['ok' => false, 'saved_fields' => [], 'tables' => '', 'error' => 'Product not found'];
+
+        $currentName = trim((string)($existing['name'] ?? ''));
+        $isPlaceholder = ($currentName === '' || strlen($currentName) < 6 || is_numeric($currentName));
+        $newName = trim((string)($seo['suggested_name'] ?? ''));
+        $newDesc = trim((string)($seo['product_desc'] ?? ''));
+
+        $savedFields = [
+            'meta_title' => $metaTitle,
+            'meta_description' => $metaDesc,
+            'meta_keywords' => $metaKeywords,
+            'short_desc' => $shortDesc,
+            'focus_keyword' => $focusKw,
+            'seo_score' => $score,
+        ];
+
+        $willUpdateName = ($updateNameAndDesc && $newName !== '' && ($isPlaceholder || !empty($seo['force_name_update'])));
+        $willUpdateDesc = ($updateNameAndDesc && $newDesc !== '');
+
+        if ($type === 'garments') {
+            if ($willUpdateName) {
+                $descVal = $willUpdateDesc ? substr($newDesc, 0, 1000) : ($existing['description'] ?? '');
+                $savedFields['gproduct_name'] = $newName;
+                if ($willUpdateDesc) $savedFields['gproduct_desc'] = $descVal;
+                $stmt = mysqli_prepare($this->db, "UPDATE garment_product SET gproduct_name = ?, gproduct_desc = ?, short_desc = ?, meta_title = ?, meta_keywords = ?, meta_description = ?, ss_seo_keywords = ? WHERE gproduct_id = ?");
+                mysqli_stmt_bind_param($stmt, "sssssssi", $newName, $descVal, $shortDesc, $metaTitle, $metaKeywords, $metaDesc, $metaKeywords, $id);
+            } elseif ($willUpdateDesc) {
+                $descVal = substr($newDesc, 0, 1000);
+                $savedFields['gproduct_desc'] = $descVal;
+                $stmt = mysqli_prepare($this->db, "UPDATE garment_product SET gproduct_desc = ?, short_desc = ?, meta_title = ?, meta_keywords = ?, meta_description = ?, ss_seo_keywords = ? WHERE gproduct_id = ?");
+                mysqli_stmt_bind_param($stmt, "ssssssi", $descVal, $shortDesc, $metaTitle, $metaKeywords, $metaDesc, $metaKeywords, $id);
+            } else {
+                $stmt = mysqli_prepare($this->db, "UPDATE garment_product SET short_desc = ?, meta_title = ?, meta_keywords = ?, meta_description = ?, ss_seo_keywords = ? WHERE gproduct_id = ?");
+                mysqli_stmt_bind_param($stmt, "sssssi", $shortDesc, $metaTitle, $metaKeywords, $metaDesc, $metaKeywords, $id);
+            }
+        } else {
+            if ($willUpdateName) {
+                $descVal = $willUpdateDesc ? $newDesc : ($existing['description'] ?? '');
+                $savedFields['product_name'] = $newName;
+                if ($willUpdateDesc) $savedFields['product_desc'] = $descVal;
+                $stmt = mysqli_prepare($this->db, "UPDATE product SET product_name = ?, product_desc = ?, short_desc = ?, meta_title = ?, meta_keywords = ?, meta_description = ?, ss_seo_keywords = ? WHERE product_id = ?");
+                mysqli_stmt_bind_param($stmt, "sssssssi", $newName, $descVal, $shortDesc, $metaTitle, $metaKeywords, $metaDesc, $metaKeywords, $id);
+            } elseif ($willUpdateDesc) {
+                $savedFields['product_desc'] = $newDesc;
+                $stmt = mysqli_prepare($this->db, "UPDATE product SET product_desc = ?, short_desc = ?, meta_title = ?, meta_keywords = ?, meta_description = ?, ss_seo_keywords = ? WHERE product_id = ?");
+                mysqli_stmt_bind_param($stmt, "ssssssi", $newDesc, $shortDesc, $metaTitle, $metaKeywords, $metaDesc, $metaKeywords, $id);
+            } else {
+                $stmt = mysqli_prepare($this->db, "UPDATE product SET short_desc = ?, meta_title = ?, meta_keywords = ?, meta_description = ?, ss_seo_keywords = ? WHERE product_id = ?");
+                mysqli_stmt_bind_param($stmt, "sssssi", $shortDesc, $metaTitle, $metaKeywords, $metaDesc, $metaKeywords, $id);
+            }
+        }
+
+        $ok = $stmt ? @mysqli_stmt_execute($stmt) : false;
+        $err = $ok ? '' : ($stmt ? mysqli_stmt_error($stmt) : mysqli_error($this->db));
+        if ($stmt) mysqli_stmt_close($stmt);
+
+        $tables = ($type === 'garments') ? 'garment_product' : 'product';
+
+        if ($ok) {
+            $pageType = ($type === 'garments') ? 'garment' : 'product';
+            $slugName = $willUpdateName ? $newName : $currentName;
+            $slug = strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '-', $slugName), '-')) . '-' . $id;
+            $savedFields['url_slug'] = $slug;
+            $metaStmt = mysqli_prepare($this->db, "INSERT INTO seo_meta (page_type, entity_id, url_slug, meta_title, meta_description, meta_keywords, focus_keyword, seo_score)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE url_slug = VALUES(url_slug), meta_title = VALUES(meta_title), meta_description = VALUES(meta_description), meta_keywords = VALUES(meta_keywords), focus_keyword = VALUES(focus_keyword), seo_score = VALUES(seo_score)");
+            if ($metaStmt) {
+                mysqli_stmt_bind_param($metaStmt, "sisssssi", $pageType, $id, $slug, $metaTitle, $metaDesc, $metaKeywords, $focusKw, $score);
+                if (@mysqli_stmt_execute($metaStmt)) {
+                    $tables .= ', seo_meta';
+                }
+                mysqli_stmt_close($metaStmt);
+            }
+        }
+
+        return ['ok' => $ok, 'saved_fields' => $savedFields, 'tables' => $tables, 'error' => $err];
+    }
+
+    public function saveKeywordsBatch(array $keywords, string $keywordFor = 'both'): array
+    {
+        if (!$this->db || empty($keywords)) return ['count' => 0, 'saved_keywords' => []];
+        $savedList = [];
+        $now = date('Y-m-d H:i:s');
+        $forVal = substr($keywordFor, 0, 10);
+
+        $chkStmt = mysqli_prepare($this->db, "SELECT id FROM seokeywords WHERE LOWER(keywordName) = LOWER(?) LIMIT 1");
+        $insStmt = mysqli_prepare($this->db, "INSERT INTO seokeywords (keywordName, keywordFor, status, created_at) VALUES (?, ?, 1, ?)");
+
+        foreach ($keywords as $kw) {
+            $kwClean = substr(trim((string)$kw), 0, 300);
+            if ($kwClean === '') continue;
+
+            mysqli_stmt_bind_param($chkStmt, "s", $kwClean);
+            mysqli_stmt_execute($chkStmt);
+            $r = mysqli_stmt_get_result($chkStmt);
+            if ($r && mysqli_num_rows($r) > 0) continue;
+
+            mysqli_stmt_bind_param($insStmt, "sss", $kwClean, $forVal, $now);
+            if (@mysqli_stmt_execute($insStmt)) {
+                $savedList[] = $kwClean;
+            }
+        }
+        if ($chkStmt) mysqli_stmt_close($chkStmt);
+        if ($insStmt) mysqli_stmt_close($insStmt);
+        return ['count' => count($savedList), 'saved_keywords' => $savedList];
+    }
+
+    public function getSavedKeywords(int $limit = 60): array
+    {
+        if (!$this->db) return [];
+        $res = @mysqli_query($this->db, "SELECT id, keywordName, keywordFor, status, created_at FROM seokeywords ORDER BY id DESC LIMIT " . max(1, min(200, $limit)));
+        $rows = [];
+        if ($res) {
+            while ($r = mysqli_fetch_assoc($res)) $rows[] = $r;
+        }
+        return $rows;
+    }
+
+    public function savePageMeta(string $pageType, string $urlSlug, string $metaTitle, string $metaDesc, string $metaKeywords, string $focusKw, int $score = 90): bool
+    {
+        if (!$this->db) return false;
+        $chk = mysqli_prepare($this->db, "SELECT id FROM seo_meta WHERE page_type = ? AND url_slug = ? LIMIT 1");
+        mysqli_stmt_bind_param($chk, "ss", $pageType, $urlSlug);
+        mysqli_stmt_execute($chk);
+        $res = mysqli_stmt_get_result($chk);
+        $existing = $res ? mysqli_fetch_assoc($res) : null;
+        mysqli_stmt_close($chk);
+
+        if ($existing) {
+            $eid = (int)$existing['id'];
+            $upd = mysqli_prepare($this->db, "UPDATE seo_meta SET meta_title = ?, meta_description = ?, meta_keywords = ?, focus_keyword = ?, seo_score = ? WHERE id = ?");
+            mysqli_stmt_bind_param($upd, "ssssii", $metaTitle, $metaDesc, $metaKeywords, $focusKw, $score, $eid);
+            $ok = @mysqli_stmt_execute($upd);
+            mysqli_stmt_close($upd);
+            return $ok;
+        }
+
+        $ins = mysqli_prepare($this->db, "INSERT INTO seo_meta (page_type, entity_id, url_slug, meta_title, meta_description, meta_keywords, focus_keyword, seo_score) VALUES (?, NULL, ?, ?, ?, ?, ?, ?)");
+        mysqli_stmt_bind_param($ins, "ssssssi", $pageType, $urlSlug, $metaTitle, $metaDesc, $metaKeywords, $focusKw, $score);
+        $ok = @mysqli_stmt_execute($ins);
+        mysqli_stmt_close($ins);
+        return $ok;
+    }
+
+    public function getSavedPageMetas(): array
+    {
+        if (!$this->db) return [];
+        $res = @mysqli_query($this->db, "SELECT * FROM seo_meta ORDER BY updated_at DESC LIMIT 50");
+        $rows = [];
+        if ($res) {
+            while ($r = mysqli_fetch_assoc($res)) $rows[] = $r;
+        }
+        return $rows;
+    }
+
+    public function getCategoriesList(): array
+    {
+        if (!$this->db) return [];
+        $res = @mysqli_query($this->db, "SELECT id, name, parent_type, legacy_id FROM categories ORDER BY parent_type ASC, name ASC");
+        $rows = [];
+        if ($res) {
+            while ($r = mysqli_fetch_assoc($res)) $rows[] = $r;
+        }
+        return $rows;
+    }
+
+    public function saveBlogPost(string $title, string $contentHtml, string $slug, int $publish = 0): int
+    {
+        if (!$this->db) return 0;
+        $title = substr(trim($title), 0, 255);
+        $slug = substr(trim($slug), 0, 255);
+        $site = 'ss';
+        $status = 1;
+        $stmt = mysqli_prepare($this->db, "INSERT INTO blogs (title, content, image, link, site, isPublished, status) VALUES (?, ?, '', ?, ?, ?, ?)");
+        if (!$stmt) return 0;
+        mysqli_stmt_bind_param($stmt, "ssssii", $title, $contentHtml, $slug, $site, $publish, $status);
+        $ok = @mysqli_stmt_execute($stmt);
+        $newId = $ok ? (int)mysqli_insert_id($this->db) : 0;
+        mysqli_stmt_close($stmt);
+        return $newId;
+    }
+
+    public function getBlogs(int $limit = 20): array
+    {
+        if (!$this->db) return [];
+        $res = @mysqli_query($this->db, "SELECT id, title, link, site, isPublished, status, created_at FROM blogs ORDER BY id DESC LIMIT " . max(1, min(100, $limit)));
+        $rows = [];
+        if ($res) {
+            while ($r = mysqli_fetch_assoc($res)) $rows[] = $r;
+        }
+        return $rows;
+    }
+
+    public function getAutopilotSettings(): array
+    {
+        $defaults = [
+            'seo_autopilot_enabled' => '1',
+            'seo_autopilot_hourly_products' => '8',
+            'seo_autopilot_daily_blog' => '1',
+            'seo_autopilot_blog_publish' => '1',
+            'seo_autopilot_weekly_keywords' => '1',
+            'seo_autopilot_write_sitemap' => '1',
+            'seo_autopilot_last_hourly_at' => '',
+            'seo_autopilot_last_blog_date' => '',
+            'seo_autopilot_last_weekly_at' => '',
+            'seo_autopilot_last_status' => 'Never run yet',
+        ];
+        if (!$this->db) return $defaults;
+
+        $res = @mysqli_query($this->db, "SELECT setting_key, setting_value FROM seo_config WHERE setting_key LIKE 'seo_autopilot_%'");
+        if ($res) {
+            while ($r = mysqli_fetch_assoc($res)) {
+                if (array_key_exists($r['setting_key'], $defaults)) {
+                    $defaults[$r['setting_key']] = (string)($r['setting_value'] ?? '');
+                }
+            }
+        }
+        return $defaults;
+    }
+
+    public function saveAutopilotSetting(string $key, string $value): bool
+    {
+        if (!$this->db) return false;
+        $stmt = mysqli_prepare($this->db, "INSERT INTO seo_config (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+        if (!$stmt) return false;
+        mysqli_stmt_bind_param($stmt, "ss", $key, $value);
+        $ok = @mysqli_stmt_execute($stmt);
+        mysqli_stmt_close($stmt);
+        return $ok;
+    }
+
+    public function saveAutopilotSettings(array $input): bool
+    {
+        $allowed = [
+            'seo_autopilot_enabled' => !empty($input['enabled']) ? '1' : '0',
+            'seo_autopilot_hourly_products' => (string)max(1, min(25, (int)($input['hourly_products'] ?? 8))),
+            'seo_autopilot_daily_blog' => !empty($input['daily_blog']) ? '1' : '0',
+            'seo_autopilot_blog_publish' => !empty($input['blog_publish']) ? '1' : '0',
+            'seo_autopilot_weekly_keywords' => !empty($input['weekly_keywords']) ? '1' : '0',
+            'seo_autopilot_write_sitemap' => !empty($input['write_sitemap']) ? '1' : '0',
+        ];
+        $ok = true;
+        foreach ($allowed as $k => $v) {
+            if (!$this->saveAutopilotSetting($k, $v)) $ok = false;
+        }
+        return $ok;
+    }
+
+    public function acquireLock(string $name = 'ss_seo_autopilot'): bool
+    {
+        if (!$this->db) return false;
+        $esc = mysqli_real_escape_string($this->db, $name);
+        $res = @mysqli_query($this->db, "SELECT GET_LOCK('{$esc}', 0) AS locked");
+        $row = $res ? mysqli_fetch_assoc($res) : null;
+        return ((int)($row['locked'] ?? 0) === 1);
+    }
+
+    public function releaseLock(string $name = 'ss_seo_autopilot'): void
+    {
+        if (!$this->db) return;
+        $esc = mysqli_real_escape_string($this->db, $name);
+        @mysqli_query($this->db, "DO RELEASE_LOCK('{$esc}')");
+    }
+
+    public function hasBlogPostedToday(): bool
+    {
+        if (!$this->db) return true;
+        $settings = $this->getAutopilotSettings();
+        $today = date('Y-m-d');
+        if ($settings['seo_autopilot_last_blog_date'] === $today) {
+            return true;
+        }
+        $res = @mysqli_query($this->db, "SELECT COUNT(*) AS cnt FROM blogs WHERE DATE(created_at) = CURDATE()");
+        $row = $res ? mysqli_fetch_assoc($res) : ['cnt' => 0];
+        return ((int)($row['cnt'] ?? 0) > 0);
+    }
+
+    public function pickNextDailyBlogTopic(): array
+    {
+        $existingTitles = [];
+        if ($this->db) {
+            $res = @mysqli_query($this->db, "SELECT LOWER(title) AS t FROM blogs ORDER BY id DESC LIMIT 150");
+            if ($res) {
+                while ($r = mysqli_fetch_assoc($res)) $existingTitles[] = $r['t'];
+            }
+        }
+
+        $calendar = [
+            ['topic' => 'How to Rent a Bridal Lehenga in Mumbai: Complete Guide to Fitting, Deposit & Styling', 'keyword' => 'bridal lehenga on rent in Mumbai'],
+            ['topic' => 'Kundan vs Polki vs American Diamond Jewellery: What to Rent for Your Wedding Events', 'keyword' => 'bridal jewellery on rent in Mumbai'],
+            ['topic' => 'Renting vs Buying Designer Lehengas: How Smart Brides Save 70% Without Compromising Luxury', 'keyword' => 'designer lehenga rental Mumbai'],
+            ['topic' => 'Top Sangeet & Reception Evening Gown Trends to Rent in Mumbai This Wedding Season', 'keyword' => 'evening gown on rent in Mumbai'],
+            ['topic' => 'Bridal Jewellery Pairing Guide: Matching Necklace Sets, Maang Tikka & Earrings to Pastel Lehengas', 'keyword' => 'kundan necklace set on rent'],
+            ['topic' => 'Pre-Wedding Photoshoot Trail Gowns on Rent in Vile Parle & Mumbai Western Suburbs', 'keyword' => 'trail gown on rent in Mumbai'],
+            ['topic' => 'Haldi & Mehendi Outfit and Floral-Kundan Jewellery Styling Ideas for Bridesmaids', 'keyword' => 'haldi mehendi jewellery on rent'],
+            ['topic' => 'Indo-Western Outfits on Rent for Cocktail & Engagement Nights in Mumbai', 'keyword' => 'indo western outfit on rent Mumbai'],
+            ['topic' => 'Why Vile Parle East is Mumbai Hub for Bridal Outfit & Jewellery Rentals', 'keyword' => 'bridal wear rental Vile Parle Mumbai'],
+            ['topic' => 'Complete Indian Bridal Jewellery Checklist: Matha Patti, Nath, Hathphool, Choker & Payal', 'keyword' => 'indian bridal jewellery set on rent'],
+            ['topic' => 'How to Choose the Right Lehenga Color for Your Skin Tone and Wedding Lighting', 'keyword' => 'designer bridal lehenga on rent'],
+            ['topic' => 'Statement Earrings & Choker Sets on Rent for Wedding Guests and Sangeet Nights', 'keyword' => 'statement earrings on rent online'],
+        ];
+
+        // Prefer unused topic from seokeywords first if available
+        if ($this->db) {
+            $kwRes = @mysqli_query($this->db, "SELECT keywordName FROM seokeywords WHERE status = 1 ORDER BY RAND() LIMIT 25");
+            if ($kwRes) {
+                while ($kr = mysqli_fetch_assoc($kwRes)) {
+                    $kw = trim((string)$kr['keywordName']);
+                    if ($kw === '') continue;
+                    $alreadyCovered = false;
+                    foreach ($existingTitles as $et) {
+                        if (str_contains($et, strtolower($kw))) {
+                            $alreadyCovered = true;
+                            break;
+                        }
+                    }
+                    if (!$alreadyCovered) {
+                        return [
+                            'topic' => 'Complete Style & Rental/Buying Guide: ' . ucwords($kw),
+                            'keyword' => $kw,
+                        ];
+                    }
+                }
+            }
+        }
+
+        foreach ($calendar as $item) {
+            $kwLower = strtolower($item['keyword']);
+            $found = false;
+            foreach ($existingTitles as $et) {
+                if (str_contains($et, $kwLower)) {
+                    $found = true;
+                    break;
+                }
+            }
+            if (!$found) return $item;
+        }
+
+        $idx = count($existingTitles) % count($calendar);
+        return $calendar[$idx];
+    }
+
+    public function buildSitemapXml(string $baseUrl = 'https://www.srishringarr.com', int $maxProducts = 2500): string
+    {
+        $baseUrl = rtrim($baseUrl, '/');
+        $urls = [
+            ['loc' => $baseUrl . '/', 'priority' => '1.0', 'changefreq' => 'daily'],
+            ['loc' => $baseUrl . '/bridal', 'priority' => '0.9', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery', 'priority' => '0.9', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/shop', 'priority' => '0.9', 'changefreq' => 'daily'],
+            ['loc' => $baseUrl . '/blogs', 'priority' => '0.8', 'changefreq' => 'daily'],
+            ['loc' => $baseUrl . '/how-it-works', 'priority' => '0.7', 'changefreq' => 'monthly'],
+            ['loc' => $baseUrl . '/about', 'priority' => '0.6', 'changefreq' => 'monthly'],
+            ['loc' => $baseUrl . '/faq', 'priority' => '0.7', 'changefreq' => 'monthly'],
+            ['loc' => $baseUrl . '/contact', 'priority' => '0.6', 'changefreq' => 'monthly'],
+        ];
+
+        if ($this->db) {
+            $slugify = function ($name, $id) {
+                $s = strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '-', (string)$name), '-'));
+                return $s !== '' ? "{$s}-{$id}" : (string)$id;
+            };
+
+            $r1 = @mysqli_query($this->db, "SELECT product_id, product_name FROM product WHERE TRIM(IFNULL(product_name,'')) <> '' ORDER BY product_id DESC LIMIT {$maxProducts}");
+            if ($r1) {
+                while ($row = mysqli_fetch_assoc($r1)) {
+                    $urls[] = [
+                        'loc' => $baseUrl . '/product/' . $slugify($row['product_name'], $row['product_id']),
+                        'priority' => '0.8',
+                        'changefreq' => 'weekly',
+                    ];
+                }
+            }
+
+            $half = max(500, (int)($maxProducts / 2));
+            $r2 = @mysqli_query($this->db, "SELECT gproduct_id, gproduct_name FROM garment_product WHERE TRIM(IFNULL(gproduct_name,'')) <> '' ORDER BY gproduct_id DESC LIMIT {$half}");
+            if ($r2) {
+                while ($row = mysqli_fetch_assoc($r2)) {
+                    $urls[] = [
+                        'loc' => $baseUrl . '/product/' . $slugify($row['gproduct_name'], $row['gproduct_id']),
+                        'priority' => '0.8',
+                        'changefreq' => 'weekly',
+                    ];
+                }
+            }
+
+            $r3 = @mysqli_query($this->db, "SELECT id, title, link FROM blogs WHERE isPublished = 1 AND status = 1 ORDER BY id DESC LIMIT 200");
+            if ($r3) {
+                while ($row = mysqli_fetch_assoc($r3)) {
+                    $slug = trim((string)($row['link'] ?? ''));
+                    if ($slug === '' || str_starts_with($slug, 'http')) {
+                        $slug = $slugify($row['title'], $row['id']);
+                    } else {
+                        $slug = trim($slug, '/') . '-' . $row['id'];
+                    }
+                    $urls[] = [
+                        'loc' => $baseUrl . '/blogs/' . $slug,
+                        'priority' => '0.7',
+                        'changefreq' => 'weekly',
+                    ];
+                }
+            }
+        }
+
+        $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+        $xml .= "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
+        foreach ($urls as $u) {
+            $loc = htmlspecialchars($u['loc'], ENT_XML1, 'UTF-8');
+            $xml .= "  <url>\n";
+            $xml .= "    <loc>{$loc}</loc>\n";
+            $xml .= "    <changefreq>{$u['changefreq']}</changefreq>\n";
+            $xml .= "    <priority>{$u['priority']}</priority>\n";
+            $xml .= "  </url>\n";
+        }
+        $xml .= "</urlset>\n";
+        return $xml;
+    }
+}

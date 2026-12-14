@@ -1,0 +1,770 @@
+<?php
+namespace Controllers;
+
+use Core\Controller;
+use Models\SeoAgentModel;
+use Services\SeoGeminiService;
+use Services\SeoAutopilotService;
+
+class SeoAgentController extends Controller
+{
+    private SeoAgentModel $model;
+    private SeoGeminiService $gemini;
+
+    public function __construct()
+    {
+        $this->model = new SeoAgentModel();
+        $this->gemini = new SeoGeminiService();
+    }
+
+    private function getJsonInput(): array
+    {
+        $raw = file_get_contents('php://input');
+        if ($raw) {
+            $decoded = json_decode($raw, true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+        }
+        return $_POST ?? [];
+    }
+
+    private function logGeminiOperation(
+        string $actionType,
+        string $targetRef,
+        string $summary,
+        array $gemRes,
+        $savedPayload = null,
+        string $savedTables = ''
+    ): void {
+        $ok = !empty($gemRes['ok']);
+        $status = !$ok ? 'error' : (!empty($gemRes['used_fallback']) ? 'fallback_success' : 'success');
+        $genPayload = $ok ? ($gemRes['data'] ?? $gemRes['text'] ?? $gemRes['raw'] ?? null) : null;
+
+        $this->model->logAction([
+            'action_type' => $actionType,
+            'target_ref' => $targetRef,
+            'summary' => $summary,
+            'model_requested' => $gemRes['model_requested'] ?? '',
+            'model_used' => $gemRes['model'] ?? '',
+            'fallback_chain' => $gemRes['attempts'] ?? [],
+            'status' => $status,
+            'generated_payload' => $genPayload,
+            'saved_payload' => $savedPayload,
+            'saved_tables' => $savedTables,
+            'tokens_used' => (int)($gemRes['tokens'] ?? 0),
+            'latency_ms' => (int)($gemRes['latency_ms'] ?? 0),
+            'error_message' => $ok ? '' : (string)($gemRes['error'] ?? ''),
+        ]);
+    }
+
+    public function index(): void
+    {
+        $health = $this->model->getCatalogHealthStats();
+        $recommendations = $this->model->getSmartRecommendations($health);
+        $tasks = $this->model->getChecklistTasks();
+        $categories = $this->model->getCategoriesList();
+        $products = $this->model->getProductsNeedingSeo('needs_seo', 'all', '', 30);
+        $keywords = $this->model->getSavedKeywords(50);
+        $pageMetas = $this->model->getSavedPageMetas();
+        $blogs = $this->model->getBlogs(15);
+        $logs = $this->model->getRecentLogs(50);
+        $autopilot = $this->model->getAutopilotSettings();
+
+        $this->view('seo_agent/index', [
+            'geminiConfigured' => $this->gemini->isConfigured(),
+            'health' => $health,
+            'recommendations' => $recommendations,
+            'tasks' => $tasks,
+            'categories' => $categories,
+            'products' => $products,
+            'keywords' => $keywords,
+            'pageMetas' => $pageMetas,
+            'blogs' => $blogs,
+            'logs' => $logs,
+            'autopilot' => $autopilot,
+            'productQueryError' => $this->model->lastQueryError,
+        ]);
+    }
+
+    public function saveAutopilot(): void
+    {
+        $in = $this->getJsonInput();
+        $ok = $this->model->saveAutopilotSettings($in);
+        $settings = $this->model->getAutopilotSettings();
+        $this->json(['ok' => $ok, 'autopilot' => $settings]);
+    }
+
+    public function runAutopilotNow(): void
+    {
+        $in = $this->getJsonInput();
+        $task = (string)($in['task'] ?? 'hourly');
+        $dryRun = !empty($in['dry_run']);
+        $force = !empty($in['force']);
+        if (!in_array($task, ['auto', 'hourly', 'daily', 'blog', 'sitemap', 'weekly'], true)) {
+            $this->json(['ok' => false, 'error' => 'Invalid autopilot task'], 400);
+        }
+        $svc = new SeoAutopilotService($this->model, $this->gemini);
+        $res = $svc->run($task, $dryRun, $force);
+        $res['autopilot'] = $this->model->getAutopilotSettings();
+        $this->json($res, !empty($res['ok']) ? 200 : 500);
+    }
+
+    public function fetchLogs(): void
+    {
+        $in = $this->getJsonInput();
+        $status = (string)($in['status'] ?? $_GET['status'] ?? 'all');
+        $limit = (int)($in['limit'] ?? $_GET['limit'] ?? 60);
+        $logs = $this->model->getRecentLogs($limit, $status);
+        $this->json(['ok' => true, 'logs' => $logs]);
+    }
+
+    public function generateActionPlan(): void
+    {
+        $health = $this->model->getCatalogHealthStats();
+        $tasks = $this->model->getChecklistTasks();
+        $res = $this->gemini->generateAgencyActionPlan($health, $tasks);
+
+        if (!($res['ok'] ?? false)) {
+            $this->logGeminiOperation('agency_plan', 'Catalog & Checklist', 'Action plan failed', $res);
+            $this->json(['ok' => false, 'error' => $res['error'] ?? 'Gemini error'], 500);
+        }
+
+        $this->logGeminiOperation(
+            'agency_plan',
+            'Catalog & Checklist',
+            $res['data']['executive_summary'] ?? 'Generated SEO Agency Action Plan',
+            $res
+        );
+
+        $this->json([
+            'ok' => true,
+            'plan' => $res['data'],
+            'model' => $res['model'],
+            'used_fallback' => $res['used_fallback'] ?? false,
+            'tokens' => $res['tokens'],
+        ]);
+    }
+
+    public function toggleTask(): void
+    {
+        $in = $this->getJsonInput();
+        $id = (int)($in['id'] ?? 0);
+        $status = (string)($in['status'] ?? 'pending');
+        $notes = isset($in['ai_notes']) ? (string)$in['ai_notes'] : null;
+
+        if ($id <= 0) {
+            $this->json(['ok' => false, 'error' => 'Invalid task ID'], 400);
+        }
+
+        $ok = $this->model->updateChecklistTask($id, $status, $notes);
+        $this->json(['ok' => $ok]);
+    }
+
+    public function fetchProducts(): void
+    {
+        $in = $this->getJsonInput();
+        $filter = (string)($in['filter'] ?? $_GET['filter'] ?? 'needs_seo');
+        $type = (string)($in['type'] ?? $_GET['type'] ?? 'all');
+        $search = (string)($in['search'] ?? $_GET['search'] ?? '');
+        $limit = (int)($in['limit'] ?? $_GET['limit'] ?? 40);
+
+        $rows = $this->model->getProductsNeedingSeo($filter, $type, $search, $limit);
+        $this->json([
+            'ok' => $this->model->lastQueryError === '',
+            'products' => $rows,
+            'count' => count($rows),
+            'error' => $this->model->lastQueryError ?: null,
+        ]);
+    }
+
+    public function optimizeProduct(): void
+    {
+        $in = $this->getJsonInput();
+        $id = (int)($in['id'] ?? 0);
+        $type = (($in['type'] ?? '') === 'garments') ? 'garments' : 'jewellery';
+        $autoSave = !empty($in['auto_save']);
+        $updateNameDesc = !isset($in['update_name_desc']) || !empty($in['update_name_desc']);
+
+        if ($id <= 0) {
+            $this->json(['ok' => false, 'error' => 'Invalid product ID'], 400);
+        }
+
+        $product = $this->model->getProductForSeo($id, $type);
+        if (!$product) {
+            $this->json(['ok' => false, 'error' => 'Product not found'], 404);
+        }
+
+        $res = $this->gemini->optimizeProductSeo($product);
+        if (!($res['ok'] ?? false)) {
+            $this->logGeminiOperation('product_seo_error', ($product['code'] ?? $id) . " ({$type})", 'Failed to optimize product', $res);
+            $this->json(['ok' => false, 'error' => $res['error'] ?? 'Gemini API failed'], 500);
+        }
+
+        $seo = $res['data'];
+        $saveRes = ['ok' => false, 'saved_fields' => null, 'tables' => ''];
+        if ($autoSave) {
+            $saveRes = $this->model->saveProductSeo($id, $type, $seo, $updateNameDesc);
+        }
+
+        $this->logGeminiOperation(
+            $autoSave ? 'product_seo_saved' : 'product_seo_preview',
+            ($product['code'] ?? $id) . " ({$type}#{$id})",
+            ($seo['meta_title'] ?? 'Optimized SEO metadata') . (!empty($saveRes['ok']) ? ' [Saved to website DB]' : ''),
+            $res,
+            $saveRes['ok'] ? $saveRes['saved_fields'] : null,
+            $saveRes['ok'] ? $saveRes['tables'] : ''
+        );
+
+        $this->json([
+            'ok' => true,
+            'product' => $product,
+            'seo' => $seo,
+            'saved' => !empty($saveRes['ok']),
+            'saved_tables' => $saveRes['tables'],
+            'model' => $res['model'],
+            'used_fallback' => $res['used_fallback'] ?? false,
+            'tokens' => $res['tokens'],
+        ]);
+    }
+
+    public function saveProductSeo(): void
+    {
+        $in = $this->getJsonInput();
+        $id = (int)($in['id'] ?? 0);
+        $type = (($in['type'] ?? '') === 'garments') ? 'garments' : 'jewellery';
+        $seo = is_array($in['seo'] ?? null) ? $in['seo'] : $in;
+        $updateNameDesc = !isset($in['update_name_desc']) || !empty($in['update_name_desc']);
+
+        if ($id <= 0) {
+            $this->json(['ok' => false, 'error' => 'Invalid product ID'], 400);
+        }
+
+        $saveRes = $this->model->saveProductSeo($id, $type, $seo, $updateNameDesc);
+        $this->model->logAction([
+            'action_type' => 'product_seo_saved',
+            'target_ref' => "{$type}#{$id}",
+            'summary' => (string)($seo['meta_title'] ?? 'Approved SEO saved'),
+            'model_requested' => 'manual_review',
+            'model_used' => 'manual_review',
+            'fallback_chain' => [],
+            'status' => !empty($saveRes['ok']) ? 'success' : 'error',
+            'generated_payload' => $seo,
+            'saved_payload' => $saveRes['ok'] ? $saveRes['saved_fields'] : null,
+            'saved_tables' => $saveRes['ok'] ? $saveRes['tables'] : '',
+            'error_message' => (string)($saveRes['error'] ?? ''),
+        ]);
+
+        $this->json([
+            'ok' => !empty($saveRes['ok']),
+            'error' => !empty($saveRes['ok']) ? null : ($saveRes['error'] ?: 'Failed to update database'),
+        ]);
+    }
+
+    public function generateKeywords(): void
+    {
+        $in = $this->getJsonInput();
+        $topic = trim((string)($in['topic'] ?? 'Bridal Lehenga & Jewellery'));
+        $intent = (string)($in['intent'] ?? 'both');
+        $city = trim((string)($in['city'] ?? 'Mumbai'));
+        $saveToDb = !empty($in['save_to_db']);
+
+        $res = $this->gemini->generateKeywordStrategy($topic, $intent, $city);
+        if (!($res['ok'] ?? false)) {
+            $this->logGeminiOperation('keyword_research', $topic, 'Keyword research failed', $res);
+            $this->json(['ok' => false, 'error' => $res['error'] ?? 'Gemini error'], 500);
+        }
+
+        $savedResult = ['count' => 0, 'saved_keywords' => []];
+        if ($saveToDb && !empty($res['data']['flat_keywords']) && is_array($res['data']['flat_keywords'])) {
+            $savedResult = $this->model->saveKeywordsBatch($res['data']['flat_keywords'], $intent);
+        }
+
+        $this->logGeminiOperation(
+            'keyword_research',
+            $topic,
+            "Generated 3-bucket strategy ({$intent}, {$city})" . ($savedResult['count'] > 0 ? ", saved {$savedResult['count']} keywords" : ''),
+            $res,
+            $savedResult['count'] > 0 ? $savedResult['saved_keywords'] : null,
+            $savedResult['count'] > 0 ? 'seokeywords' : ''
+        );
+
+        $this->json([
+            'ok' => true,
+            'strategy' => $res['data'],
+            'saved_count' => $savedResult['count'],
+            'model' => $res['model'],
+            'used_fallback' => $res['used_fallback'] ?? false,
+            'tokens' => $res['tokens'],
+        ]);
+    }
+
+    public function generateCategorySeo(): void
+    {
+        $in = $this->getJsonInput();
+        $category = trim((string)($in['category'] ?? 'Lehenga Choli'));
+        $type = trim((string)($in['type'] ?? 'outfit'));
+        $city = trim((string)($in['city'] ?? 'Mumbai'));
+        $saveToDb = !empty($in['save_to_db']);
+
+        $res = $this->gemini->generateCategorySeoPackage($category, $type, $city);
+        if (!($res['ok'] ?? false)) {
+            $this->logGeminiOperation('category_seo', $category, 'Category SEO failed', $res);
+            $this->json(['ok' => false, 'error' => $res['error'] ?? 'Gemini error'], 500);
+        }
+
+        $saved = false;
+        $savedPayload = null;
+        if ($saveToDb) {
+            $d = $res['data'];
+            $slug = (string)($d['url_slug'] ?? strtolower(str_replace(' ', '-', $category)));
+            $saved = $this->model->savePageMeta(
+                'category',
+                $slug,
+                (string)($d['meta_title'] ?? ''),
+                (string)($d['meta_description'] ?? ''),
+                (string)($d['meta_keywords'] ?? ''),
+                (string)($d['focus_keyword'] ?? ''),
+                92
+            );
+            if ($saved) {
+                $savedPayload = [
+                    'page_type' => 'category',
+                    'url_slug' => $slug,
+                    'meta_title' => $d['meta_title'] ?? '',
+                    'meta_description' => $d['meta_description'] ?? '',
+                    'focus_keyword' => $d['focus_keyword'] ?? '',
+                ];
+            }
+        }
+
+        $this->logGeminiOperation(
+            'category_seo',
+            $category,
+            ($res['data']['meta_title'] ?? 'Category SEO package') . ($saved ? ' [Saved to seo_meta]' : ''),
+            $res,
+            $savedPayload,
+            $saved ? 'seo_meta' : ''
+        );
+
+        $this->json([
+            'ok' => true,
+            'package' => $res['data'],
+            'saved' => $saved,
+            'model' => $res['model'],
+            'used_fallback' => $res['used_fallback'] ?? false,
+            'tokens' => $res['tokens'],
+        ]);
+    }
+
+    public function auditUrl(): void
+    {
+        $in = $this->getJsonInput();
+        $url = trim((string)($in['url'] ?? 'https://www.srishringarr.com/'));
+        if (!preg_match('#^https?://#i', $url)) {
+            $url = 'https://www.srishringarr.com/' . ltrim($url, '/');
+        }
+
+        $parsed = parse_url($url);
+        $origin = ($parsed['scheme'] ?? 'https') . '://' . ($parsed['host'] ?? 'www.srishringarr.com');
+
+        $crawl = $this->fetchUrlMetrics($url);
+        $robots = $this->fetchHeadStatus($origin . '/robots.txt');
+        $sitemap = $this->fetchHeadStatus($origin . '/sitemap.xml');
+
+        $metrics = array_merge($crawl, [
+            'robots_txt_status' => $robots,
+            'sitemap_xml_status' => $sitemap,
+        ]);
+
+        $aiRes = $this->gemini->analyzeTechnicalCrawl($metrics);
+        if (!($aiRes['ok'] ?? false)) {
+            $this->logGeminiOperation('technical_audit', $url, 'Technical audit AI step failed', $aiRes, $metrics, '');
+            $this->json(['ok' => true, 'metrics' => $metrics, 'analysis' => null, 'ai_error' => $aiRes['error'] ?? '']);
+        }
+
+        $this->logGeminiOperation(
+            'technical_audit',
+            $url,
+            "Score: " . ($aiRes['data']['technical_score'] ?? '?') . "/100 (HTTP " . ($crawl['http_code'] ?? 0) . ")",
+            $aiRes,
+            $metrics,
+            ''
+        );
+
+        $this->json([
+            'ok' => true,
+            'metrics' => $metrics,
+            'analysis' => $aiRes['data'],
+            'model' => $aiRes['model'] ?? '',
+            'used_fallback' => $aiRes['used_fallback'] ?? false,
+            'tokens' => (int)($aiRes['tokens'] ?? 0),
+        ]);
+    }
+
+    private function fetchHeadStatus(string $url): int
+    {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_NOBODY => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT => 10,
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_USERAGENT => 'SriShringarr-SEO-Agent/1.0',
+        ]);
+        curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        @curl_close($ch);
+        return $code;
+    }
+
+    private function fetchUrlMetrics(string $url): array
+    {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 5,
+            CURLOPT_TIMEOUT => 15,
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+        ]);
+        $html = (string)curl_exec($ch);
+        $err = curl_error($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $totalTimeMs = round((float)curl_getinfo($ch, CURLINFO_TOTAL_TIME) * 1000);
+        $finalUrl = (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
+        $bytes = strlen($html);
+        @curl_close($ch);
+
+        if ($err || $html === '') {
+            return [
+                'url' => $url,
+                'final_url' => $finalUrl ?: $url,
+                'http_code' => $httpCode,
+                'load_time_ms' => $totalTimeMs,
+                'html_bytes' => $bytes,
+                'error' => $err ?: 'Empty response',
+            ];
+        }
+
+        libxml_use_internal_errors(true);
+        $dom = new \DOMDocument();
+        @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $html);
+        libxml_clear_errors();
+        $xpath = new \DOMXPath($dom);
+
+        $titleNodes = $xpath->query('//title');
+        $title = ($titleNodes && $titleNodes->length > 0) ? trim($titleNodes->item(0)->textContent) : '';
+
+        $descNode = $xpath->query('//meta[translate(@name,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="description"]/@content');
+        $metaDesc = ($descNode && $descNode->length > 0) ? trim($descNode->item(0)->nodeValue) : '';
+
+        $canonNode = $xpath->query('//link[translate(@rel,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="canonical"]/@href');
+        $canonical = ($canonNode && $canonNode->length > 0) ? trim($canonNode->item(0)->nodeValue) : '';
+
+        $robotsNode = $xpath->query('//meta[translate(@name,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="robots"]/@content');
+        $robotsMeta = ($robotsNode && $robotsNode->length > 0) ? trim($robotsNode->item(0)->nodeValue) : '';
+
+        $h1Nodes = $xpath->query('//h1');
+        $h1List = [];
+        if ($h1Nodes) {
+            foreach ($h1Nodes as $h) {
+                $t = trim(preg_replace('/\s+/', ' ', $h->textContent));
+                if ($t !== '') $h1List[] = $t;
+            }
+        }
+
+        $ogTitleNode = $xpath->query('//meta[@property="og:title"]/@content');
+        $ogTitle = ($ogTitleNode && $ogTitleNode->length > 0) ? trim($ogTitleNode->item(0)->nodeValue) : '';
+
+        $ldNodes = $xpath->query('//script[@type="application/ld+json"]');
+        $schemaCount = $ldNodes ? $ldNodes->length : 0;
+
+        $imgNodes = $xpath->query('//img');
+        $totalImgs = $imgNodes ? $imgNodes->length : 0;
+        $missingAlt = 0;
+        if ($imgNodes) {
+            foreach ($imgNodes as $img) {
+                if (trim((string)$img->getAttribute('alt')) === '') $missingAlt++;
+            }
+        }
+
+        $bodyNodes = $xpath->query('//body');
+        $bodyTextLen = ($bodyNodes && $bodyNodes->length > 0)
+            ? strlen(trim(preg_replace('/\s+/', ' ', $bodyNodes->item(0)->textContent)))
+            : 0;
+
+        return [
+            'url' => $url,
+            'final_url' => $finalUrl,
+            'http_code' => $httpCode,
+            'load_time_ms' => $totalTimeMs,
+            'html_bytes' => $bytes,
+            'rendered_body_text_chars' => $bodyTextLen,
+            'is_likely_empty_spa_shell' => ($bodyTextLen < 250 && $schemaCount === 0),
+            'title' => $title,
+            'title_length' => strlen($title),
+            'meta_description' => $metaDesc,
+            'meta_description_length' => strlen($metaDesc),
+            'canonical' => $canonical,
+            'robots_meta' => $robotsMeta,
+            'h1_count' => count($h1List),
+            'h1_sample' => array_slice($h1List, 0, 3),
+            'og_title' => $ogTitle,
+            'json_ld_blocks' => $schemaCount,
+            'total_images' => $totalImgs,
+            'images_missing_alt' => $missingAlt,
+        ];
+    }
+
+    public function downloadSitemap(): void
+    {
+        $xml = $this->model->buildSitemapXml('https://www.srishringarr.com', 2500);
+        header('Content-Type: application/xml; charset=utf-8');
+        header('Content-Disposition: attachment; filename="sitemap.xml"');
+        echo $xml;
+        exit;
+    }
+
+    public function downloadRobots(): void
+    {
+        $txt = "User-agent: *\n"
+            . "Allow: /\n"
+            . "Disallow: /new_admin/\n"
+            . "Disallow: /pos/\n"
+            . "Disallow: /API/\n"
+            . "Disallow: /cart\n"
+            . "Disallow: /checkout\n"
+            . "Disallow: /account\n"
+            . "Disallow: /*?days=\n\n"
+            . "Sitemap: https://www.srishringarr.com/sitemap.xml\n";
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Content-Disposition: attachment; filename="robots.txt"');
+        echo $txt;
+        exit;
+    }
+
+    public function generateSchema(): void
+    {
+        $in = $this->getJsonInput();
+        $schemaType = (string)($in['schema_type'] ?? 'local_business');
+        $productId = (int)($in['product_id'] ?? 0);
+        $productType = (($in['product_type'] ?? '') === 'garments') ? 'garments' : 'jewellery';
+
+        $schemas = [];
+
+        if ($schemaType === 'local_business' || $schemaType === 'all') {
+            $schemas[] = [
+                '@context' => 'https://schema.org',
+                '@type' => ['ClothingStore', 'JewelryStore'],
+                'name' => 'Sri Shringarr Fashion Studio',
+                'url' => 'https://www.srishringarr.com',
+                'image' => 'https://www.srishringarr.com/og-image.jpg',
+                'telephone' => '+91-9324243011',
+                'email' => 'rajanipodar@gmail.com',
+                'priceRange' => '₹₹-₹₹₹',
+                'address' => [
+                    '@type' => 'PostalAddress',
+                    'streetAddress' => 'Shyamkamal Building B, Wing B-1, Flat 104, First Floor, Agarwal Market, Vile Parle East',
+                    'addressLocality' => 'Mumbai',
+                    'addressRegion' => 'MH',
+                    'postalCode' => '400057',
+                    'addressCountry' => 'IN',
+                ],
+                'areaServed' => ['Mumbai', 'Maharashtra', 'India'],
+                'openingHoursSpecification' => [
+                    '@type' => 'OpeningHoursSpecification',
+                    'dayOfWeek' => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+                    'opens' => '11:00',
+                    'closes' => '20:30',
+                ],
+            ];
+        }
+
+        if (($schemaType === 'product' || $schemaType === 'all') && $productId > 0) {
+            $p = $this->model->getProductForSeo($productId, $productType);
+            if ($p) {
+                $slug = strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '-', (string)$p['name']), '-')) . '-' . $p['id'];
+                $img = !empty($p['image']) ? 'https://srishringarr.com/yn/uploads/' . ltrim((string)$p['image'], '/') : 'https://www.srishringarr.com/og-image.jpg';
+                $offers = [];
+                if ((float)($p['rent_price'] ?? 0) > 0) {
+                    $offers[] = [
+                        '@type' => 'Offer',
+                        'name' => '3-Day Rental',
+                        'price' => (float)$p['rent_price'],
+                        'priceCurrency' => 'INR',
+                        'availability' => 'https://schema.org/InStock',
+                        'url' => "https://www.srishringarr.com/product/{$slug}",
+                    ];
+                }
+                if ((float)($p['sales_price'] ?? 0) > 0) {
+                    $offers[] = [
+                        '@type' => 'Offer',
+                        'name' => 'Purchase Price',
+                        'price' => (float)$p['sales_price'],
+                        'priceCurrency' => 'INR',
+                        'availability' => 'https://schema.org/InStock',
+                        'url' => "https://www.srishringarr.com/product/{$slug}",
+                    ];
+                }
+                $schemas[] = [
+                    '@context' => 'https://schema.org',
+                    '@type' => 'Product',
+                    'name' => $p['name'],
+                    'sku' => $p['code'],
+                    'category' => $p['category_name'],
+                    'image' => $img,
+                    'description' => trim(strip_tags((string)($p['meta_description'] ?: $p['description']))),
+                    'brand' => ['@type' => 'Brand', 'name' => 'Sri Shringarr'],
+                    'offers' => count($offers) === 1 ? $offers[0] : $offers,
+                ];
+            }
+        }
+
+        if ($schemaType === 'faq' || $schemaType === 'all') {
+            $schemas[] = [
+                '@context' => 'https://schema.org',
+                '@type' => 'FAQPage',
+                'mainEntity' => [
+                    [
+                        '@type' => 'Question',
+                        'name' => 'How does bridal lehenga and jewellery rental work at Sri Shringarr?',
+                        'acceptedAnswer' => [
+                            '@type' => 'Answer',
+                            'text' => 'You can book online or visit our Vile Parle East, Mumbai showroom for custom fitting. Standard rental duration is 3 days with a refundable security deposit, and dry-cleaning is included.',
+                        ],
+                    ],
+                    [
+                        '@type' => 'Question',
+                        'name' => 'Can I both rent and buy designer outfits and jewellery from Sri Shringarr?',
+                        'acceptedAnswer' => [
+                            '@type' => 'Answer',
+                            'text' => 'Yes, most Sri Shringarr bridal jewellery sets, designer lehengas, and evening gowns are available for both short-term rental and direct purchase across India.',
+                        ],
+                    ],
+                ],
+            ];
+        }
+
+        $jsonLd = "<script type=\"application/ld+json\">\n"
+            . json_encode(count($schemas) === 1 ? $schemas[0] : $schemas, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
+            . "\n</script>";
+
+        $this->json(['ok' => true, 'json_ld' => $jsonLd]);
+    }
+
+    public function generateGbp(): void
+    {
+        $in = $this->getJsonInput();
+        $mode = trim((string)($in['mode'] ?? 'Weekly Bridal Collection Post'));
+        $context = trim((string)($in['context'] ?? 'New bridal lehengas and Kundan jewellery available for rent and purchase at Vile Parle East Mumbai showroom.'));
+
+        $res = $this->gemini->generateGbpContent($mode, $context);
+        if (!($res['ok'] ?? false)) {
+            $this->logGeminiOperation('gbp_content', $mode, 'GBP generation failed', $res);
+            $this->json(['ok' => false, 'error' => $res['error'] ?? 'Gemini error'], 500);
+        }
+
+        $this->logGeminiOperation('gbp_content', $mode, $res['data']['gbp_post_title'] ?? 'GBP content generated', $res);
+        $this->json([
+            'ok' => true,
+            'gbp' => $res['data'],
+            'model' => $res['model'],
+            'used_fallback' => $res['used_fallback'] ?? false,
+            'tokens' => $res['tokens'],
+        ]);
+    }
+
+    public function generateBlog(): void
+    {
+        $in = $this->getJsonInput();
+        $topic = trim((string)($in['topic'] ?? 'How to Choose & Rent Your Dream Bridal Lehenga in Mumbai'));
+        $focusKeyword = trim((string)($in['focus_keyword'] ?? 'bridal lehenga on rent in Mumbai'));
+        $audience = trim((string)($in['audience'] ?? 'Brides & Wedding Shoppers in Mumbai and India'));
+        $saveMode = (string)($in['save_mode'] ?? 'preview'); // preview | draft | publish
+
+        $res = $this->gemini->generateBlogPost($topic, $focusKeyword, $audience);
+        if (!($res['ok'] ?? false)) {
+            $this->logGeminiOperation('blog_generate', $focusKeyword, 'Blog generation failed', $res);
+            $this->json(['ok' => false, 'error' => $res['error'] ?? 'Gemini error'], 500);
+        }
+
+        $d = $res['data'];
+        $blogId = 0;
+        $savedPayload = null;
+        $savedTables = '';
+        if ($saveMode === 'draft' || $saveMode === 'publish') {
+            $pubFlag = ($saveMode === 'publish') ? 1 : 0;
+            $blogId = $this->model->saveBlogPost(
+                (string)($d['title'] ?? $topic),
+                (string)($d['content_html'] ?? ''),
+                (string)($d['slug'] ?? ''),
+                $pubFlag
+            );
+            if ($blogId > 0) {
+                $savedTables = 'blogs';
+                $savedPayload = [
+                    'blog_id' => $blogId,
+                    'title' => $d['title'] ?? $topic,
+                    'slug' => $d['slug'] ?? '',
+                    'published' => $pubFlag,
+                ];
+                $metaOk = $this->model->savePageMeta(
+                    'blog',
+                    (string)($d['slug'] ?? ('blog-' . $blogId)),
+                    (string)($d['meta_title'] ?? ''),
+                    (string)($d['meta_description'] ?? ''),
+                    (string)($d['keywords'] ?? ''),
+                    $focusKeyword,
+                    90
+                );
+                if ($metaOk) $savedTables .= ', seo_meta';
+            }
+        }
+
+        $this->logGeminiOperation(
+            $blogId > 0 ? 'blog_saved' : 'blog_preview',
+            $focusKeyword,
+            ($d['title'] ?? $topic) . ($blogId > 0 ? " [Blog #{$blogId}]" : ''),
+            $res,
+            $savedPayload,
+            $savedTables
+        );
+
+        $this->json([
+            'ok' => true,
+            'blog' => $d,
+            'blog_id' => $blogId,
+            'model' => $res['model'],
+            'used_fallback' => $res['used_fallback'] ?? false,
+            'tokens' => $res['tokens'],
+        ]);
+    }
+
+    public function chat(): void
+    {
+        $in = $this->getJsonInput();
+        $message = trim((string)($in['message'] ?? ''));
+        if ($message === '') {
+            $this->json(['ok' => false, 'error' => 'Please enter a question.'], 400);
+        }
+
+        $health = $this->model->getCatalogHealthStats();
+        $res = $this->gemini->chatWithDirector($message, $health);
+        if (!($res['ok'] ?? false)) {
+            $this->logGeminiOperation('director_chat', 'SEO Director', substr($message, 0, 120), $res);
+            $this->json(['ok' => false, 'error' => $res['error'] ?? 'Gemini error'], 500);
+        }
+
+        $this->logGeminiOperation('director_chat', 'SEO Director', substr($message, 0, 120), $res);
+        $this->json([
+            'ok' => true,
+            'reply' => $res['text'],
+            'model' => $res['model'],
+            'used_fallback' => $res['used_fallback'] ?? false,
+            'tokens' => $res['tokens'],
+        ]);
+    }
+}

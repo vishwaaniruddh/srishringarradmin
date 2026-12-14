@@ -17,7 +17,7 @@ $isPhotoDownloaderActive = ($currentController === 'photodownloader');
 $isOrdersActive = ($currentController === 'orders');
 $isDiscountsActive = in_array($currentController, ['discount', 'coupon']);
 
-$isAiActive = in_array($currentController, ['aianalytics', 'aimodels', 'allinonewriter', 'video_generator', 'videogenerator']) || 
+$isAiActive = in_array($currentController, ['aianalytics', 'aimodels', 'allinonewriter', 'video_generator', 'videogenerator', 'seo_agent', 'seoagent']) || 
               ($currentController === 'product' && in_array($currentAction, ['bulkaiwriter', 'desccorrector']));
 
 $isMarketingActive = ($currentController === 'newsletter');
@@ -578,6 +578,11 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                     <i class="fa-solid fa-chevron-right submenu-arrow"></i>
                 </a>
                 <ul class="submenu">
+                    <li class="<?php echo in_array($currentController, ['seo_agent', 'seoagent']) ? 'active' : ''; ?>">
+                        <a href="index.php?controller=seo_agent">
+                            <i class="fa-solid fa-magnifying-glass-chart"></i> AI SEO Agent
+                        </a>
+                    </li>
                     <li class="<?php echo ($currentController === 'allinonewriter') ? 'active' : ''; ?>">
                         <a href="index.php?controller=allinonewriter">
                             <i class="fa-solid fa-pen-nib"></i> All in One Writer

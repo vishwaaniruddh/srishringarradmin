@@ -1,0 +1,371 @@
+<?php
+namespace Services;
+
+/**
+ * Gemini-powered SEO Agency Engine for Sri Shringarr (Sell & Rent + Mumbai Showroom).
+ * Uses Gemini's smart Pro reasoning model for strategy/audits/blogs/chat and fast Flash
+ * for bulk product optimization, with full automatic fallback and attempt logging.
+ */
+class SeoGeminiService
+{
+    private string $apiKey;
+
+    /** Smart reasoning chain (strategy, technical audits, blogs, category copy, director chat) */
+    private array $smartModels = [
+        'gemini-3.1-pro-preview',
+        'gemini-pro-latest',
+        'gemini-3.5-flash',
+        'gemini-flash-latest',
+    ];
+
+    /** Fast structured-output chain (bulk product metadata optimization) */
+    private array $fastModels = [
+        'gemini-3.5-flash',
+        'gemini-flash-latest',
+        'gemini-3.5-flash-lite',
+        'gemini-pro-latest',
+    ];
+
+    public function __construct(?string $apiKey = null)
+    {
+        if ($apiKey !== null && $apiKey !== '') {
+            $this->apiKey = $apiKey;
+            return;
+        }
+        $secretsPath = __DIR__ . '/../Config/secrets.php';
+        $secrets = file_exists($secretsPath) ? include $secretsPath : [];
+        $this->apiKey = (string)($secrets['GEMINI_API_KEY'] ?? '');
+    }
+
+    public function isConfigured(): bool
+    {
+        return $this->apiKey !== '';
+    }
+
+    /**
+     * Execute a Gemini prompt with automatic model fallback and detailed attempt telemetry.
+     */
+    public function generate(
+        string $prompt,
+        bool $expectJson = false,
+        float $temperature = 0.4,
+        int $timeout = 60,
+        string $tier = 'smart'
+    ): array {
+        $models = ($tier === 'fast') ? $this->fastModels : $this->smartModels;
+        $requestedModel = $models[0];
+        $attempts = [];
+        $tStartTotal = microtime(true);
+
+        if (!$this->isConfigured()) {
+            return [
+                'ok' => false,
+                'error' => 'Gemini API Key is not configured in new_admin/Config/secrets.php.',
+                'model_requested' => $requestedModel,
+                'model' => '',
+                'attempts' => [],
+                'latency_ms' => 0,
+                'used_fallback' => false,
+            ];
+        }
+
+        $generationConfig = [
+            'temperature' => $temperature,
+            'maxOutputTokens' => 4096,
+        ];
+        if ($expectJson) {
+            $generationConfig['responseMimeType'] = 'application/json';
+        }
+
+        $payload = json_encode([
+            'contents' => [
+                [
+                    'parts' => [['text' => $prompt]]
+                ]
+            ],
+            'generationConfig' => $generationConfig,
+        ]);
+
+        $lastError = 'Unknown Gemini API error';
+        foreach ($models as $idx => $model) {
+            $t0 = microtime(true);
+            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($this->apiKey);
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST => true,
+                CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+                CURLOPT_POSTFIELDS => $payload,
+                CURLOPT_TIMEOUT => $timeout,
+                CURLOPT_SSL_VERIFYPEER => false,
+            ]);
+            $response = curl_exec($ch);
+            $curlErr = curl_error($ch);
+            $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            @curl_close($ch);
+            $attemptMs = (int)round((microtime(true) - $t0) * 1000);
+
+            if ($curlErr) {
+                $lastError = "cURL error ({$model}): {$curlErr}";
+                $attempts[] = ['model' => $model, 'status' => 'curl_error', 'http_code' => 0, 'ms' => $attemptMs, 'error' => $curlErr];
+                continue;
+            }
+            if ($httpCode !== 200) {
+                $decodedErr = json_decode((string)$response, true);
+                $msg = $decodedErr['error']['message'] ?? "HTTP {$httpCode}";
+                $lastError = "{$model}: {$msg}";
+                $attempts[] = ['model' => $model, 'status' => 'http_error', 'http_code' => $httpCode, 'ms' => $attemptMs, 'error' => $msg];
+                continue;
+            }
+
+            $decoded = json_decode((string)$response, true);
+            $text = $decoded['candidates'][0]['content']['parts'][0]['text'] ?? '';
+            $usage = $decoded['usageMetadata'] ?? [];
+            if ($text === '') {
+                $lastError = "{$model}: Empty response from Gemini.";
+                $attempts[] = ['model' => $model, 'status' => 'empty_response', 'http_code' => $httpCode, 'ms' => $attemptMs, 'error' => 'Empty text'];
+                continue;
+            }
+
+            if ($expectJson) {
+                $parsed = $this->parseJsonResponse($text);
+                if ($parsed === null) {
+                    $lastError = "{$model}: Could not parse JSON from Gemini response.";
+                    $attempts[] = ['model' => $model, 'status' => 'json_parse_error', 'http_code' => $httpCode, 'ms' => $attemptMs, 'error' => 'Invalid JSON'];
+                    continue;
+                }
+                $attempts[] = ['model' => $model, 'status' => 'ok', 'http_code' => 200, 'ms' => $attemptMs];
+                return [
+                    'ok' => true,
+                    'model_requested' => $requestedModel,
+                    'model' => $model,
+                    'used_fallback' => ($idx > 0),
+                    'attempts' => $attempts,
+                    'data' => $parsed,
+                    'raw' => $text,
+                    'tokens' => (int)($usage['totalTokenCount'] ?? 0),
+                    'latency_ms' => (int)round((microtime(true) - $tStartTotal) * 1000),
+                ];
+            }
+
+            $attempts[] = ['model' => $model, 'status' => 'ok', 'http_code' => 200, 'ms' => $attemptMs];
+            return [
+                'ok' => true,
+                'model_requested' => $requestedModel,
+                'model' => $model,
+                'used_fallback' => ($idx > 0),
+                'attempts' => $attempts,
+                'text' => $text,
+                'tokens' => (int)($usage['totalTokenCount'] ?? 0),
+                'latency_ms' => (int)round((microtime(true) - $tStartTotal) * 1000),
+            ];
+        }
+
+        return [
+            'ok' => false,
+            'error' => $lastError,
+            'model_requested' => $requestedModel,
+            'model' => '',
+            'used_fallback' => count($attempts) > 1,
+            'attempts' => $attempts,
+            'latency_ms' => (int)round((microtime(true) - $tStartTotal) * 1000),
+        ];
+    }
+
+    private function parseJsonResponse(string $text): ?array
+    {
+        $clean = trim($text);
+        if (str_starts_with($clean, '```')) {
+            $clean = preg_replace('/^```(?:json)?\s*|\s*```$/s', '', $clean);
+            $clean = trim((string)$clean);
+        }
+        $decoded = json_decode($clean, true);
+        if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+            return $decoded;
+        }
+        if (preg_match('/(\{.*\}|\[.*\])/s', $clean, $m)) {
+            $decoded = json_decode($m[1], true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                return $decoded;
+            }
+        }
+        return null;
+    }
+
+    private function brandContext(): string
+    {
+        return "Brand: Sri Shringarr Fashion Studio (https://www.srishringarr.com)\n"
+            . "Business Model: Dual E-Commerce — BOTH Rent & Buy luxury Indian Bridal Jewellery, Kundan/Polki/AD Sets, Designer Lehenga Cholis, Evening Gowns, Trail Gowns, and Indo-Western Outfits.\n"
+            . "Showroom Location: Shyamkamal Building B, Wing B-1, Flat 104, First Floor, Agarwal Market, Vile Parle East, Mumbai - 400057, India.\n"
+            . "Audience: Indian brides, bridesmaids, wedding guests in Mumbai (local rental showroom) & across India (online buy/rent delivery).\n";
+    }
+
+    public function optimizeProductSeo(array $product): array
+    {
+        $typeLabel = ($product['type'] === 'garments') ? 'Designer Outfit / Garment' : 'Bridal / Fashion Jewellery';
+        $rentPrice = $product['rent_price'] ?? '';
+        $salePrice = $product['sales_price'] ?? '';
+        $availability = $product['availability'] ?? 'both';
+        $colors = $product['brand_color'] ?? '';
+        $category = $product['category_name'] ?? '';
+        $currentName = trim((string)($product['name'] ?? ''));
+        $isPlaceholderName = ($currentName === '' || strlen($currentName) < 6 || is_numeric($currentName));
+
+        $prompt = $this->brandContext() . "\n"
+            . "Act as a Senior E-Commerce SEO Specialist. Optimize this product for Google Search (supporting BOTH Rent and Buy intent where applicable):\n"
+            . "- Type: {$typeLabel}\n"
+            . "- SKU: " . ($product['code'] ?? '') . "\n"
+            . "- Current Name: {$currentName}" . ($isPlaceholderName ? " (PLACEHOLDER — needs a real descriptive SEO product name!)" : "") . "\n"
+            . "- Category: {$category}\n"
+            . "- Availability: {$availability}\n"
+            . "- Rent Price (INR): {$rentPrice}\n"
+            . "- Sale Price (INR): {$salePrice}\n"
+            . "- Colors: {$colors}\n"
+            . "- Current Description: " . substr(strip_tags((string)($product['description'] ?? '')), 0, 500) . "\n\n"
+            . "Return ONLY a valid JSON object with these exact keys:\n"
+            . "{\n"
+            . "  \"suggested_name\": \"Clear 8-14 word descriptive product title (no SKU, simple natural English)\",\n"
+            . "  \"meta_title\": \"SEO title <= 60 chars ending with | Sri Shringarr (include Rent/Buy hook if fits)\",\n"
+            . "  \"meta_description\": \"Compelling 135-155 char description mentioning style, Rent/Buy, and Mumbai/online delivery\",\n"
+            . "  \"focus_keyword\": \"Primary 3-5 word search keyword\",\n"
+            . "  \"meta_keywords\": \"8-12 comma-separated high-intent rent & buy keywords\",\n"
+            . "  \"short_desc\": \"1-2 crisp sentences (max 180 chars) highlighting craftsmanship, occasion, and rent/buy value\",\n"
+            . "  \"product_desc\": \"Rich 80-120 word product description with Key Features (Fabric/Material, Color, Occasion, Rental & Purchase Availability)\",\n"
+            . "  \"image_alt\": \"Descriptive alt text <= 110 chars for the main product image\",\n"
+            . "  \"seo_score\": 88\n"
+            . "}";
+
+        return $this->generate($prompt, true, 0.35, 45, 'fast');
+    }
+
+    public function generateKeywordStrategy(string $topic, string $intent = 'both', string $city = 'Mumbai'): array
+    {
+        $prompt = $this->brandContext() . "\n"
+            . "Act as an SEO Keyword Strategist. Create a practical, easy-to-understand keyword research plan for:\n"
+            . "- Topic / Category: {$topic}\n"
+            . "- Target Intent: {$intent} (rent, sell, or both)\n"
+            . "- Primary City for Local SEO: {$city}\n\n"
+            . "Return ONLY valid JSON with these exact keys:\n"
+            . "{\n"
+            . "  \"summary\": \"2-3 sentence plain-English strategic takeaway for the store owner\",\n"
+            . "  \"rental_keywords\": [{\"keyword\": \"...\", \"intent\": \"Local Rental\", \"priority\": \"High\", \"target_page\": \"Category / Location Page\"}],\n"
+            . "  \"purchase_keywords\": [{\"keyword\": \"...\", \"intent\": \"Transactional Buy\", \"priority\": \"High\", \"target_page\": \"Category / Product Page\"}],\n"
+            . "  \"informational_keywords\": [{\"keyword\": \"...\", \"intent\": \"Blog / Guide\", \"priority\": \"Medium\", \"target_page\": \"Blog Article\"}],\n"
+            . "  \"flat_keywords\": [\"keyword1\", \"keyword2\", \"...\"]\n"
+            . "}\n"
+            . "Include 6-8 keywords per bucket (18-24 total) tailored to real Indian wedding shoppers.";
+
+        return $this->generate($prompt, true, 0.4, 60, 'smart');
+    }
+
+    public function generateCategorySeoPackage(string $categoryName, string $type, string $targetCity = 'Mumbai'): array
+    {
+        $prompt = $this->brandContext() . "\n"
+            . "Act as an On-Page & Local SEO Expert. Generate a complete SEO landing page package for category '{$categoryName}' ({$type}) targeting {$targetCity} + pan-India:\n\n"
+            . "Return ONLY valid JSON with these exact keys:\n"
+            . "{\n"
+            . "  \"url_slug\": \"lowercase-hyphen-slug\",\n"
+            . "  \"h1\": \"Compelling H1 heading\",\n"
+            . "  \"meta_title\": \"<= 60 chars SEO title with Rent & Buy\",\n"
+            . "  \"meta_description\": \"140-155 chars CTA meta description\",\n"
+            . "  \"focus_keyword\": \"Primary keyword\",\n"
+            . "  \"meta_keywords\": \"comma-separated keywords\",\n"
+            . "  \"intro_copy_html\": \"<p>...</p><p>...</p> (180-250 words helpful category copy mentioning occasions, styling, Vile Parle Mumbai showroom fittings, and pan-India delivery)\",\n"
+            . "  \"faqs\": [{\"question\": \"...\", \"answer\": \"...\"}]\n"
+            . "}\n"
+            . "Include 4 high-intent rental & purchase FAQs.";
+
+        return $this->generate($prompt, true, 0.4, 60, 'smart');
+    }
+
+    public function analyzeTechnicalCrawl(array $crawlMetrics): array
+    {
+        $metricsJson = json_encode($crawlMetrics, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        $prompt = $this->brandContext() . "\n"
+            . "Act as a Technical SEO Auditor. Analyze this live crawl snapshot and produce a clear, plain-English fix report:\n"
+            . "Crawl Snapshot:\n{$metricsJson}\n\n"
+            . "Return ONLY valid JSON:\n"
+            . "{\n"
+            . "  \"technical_score\": 72,\n"
+            . "  \"grade\": \"B\",\n"
+            . "  \"critical_issues\": [{\"issue\": \"...\", \"impact\": \"High\", \"fix\": \"Exact actionable fix in plain English\"}],\n"
+            . "  \"warnings\": [{\"issue\": \"...\", \"impact\": \"Medium\", \"fix\": \"Exact actionable fix in plain English\"}],\n"
+            . "  \"passed_checks\": [\"...\"],\n"
+            . "  \"quick_wins_summary\": \"2-3 sentence executive summary explaining what to do next\"\n"
+            . "}";
+
+        return $this->generate($prompt, true, 0.25, 60, 'smart');
+    }
+
+    public function generateBlogPost(string $topic, string $focusKeyword, string $targetAudience = 'Brides & Wedding Shoppers in Mumbai and India'): array
+    {
+        $prompt = $this->brandContext() . "\n"
+            . "Act as a Senior Content & SEO Writer. Write a genuinely helpful, human-sounding SEO blog article that drives both Rentals and Sales:\n"
+            . "- Topic: {$topic}\n"
+            . "- Focus Keyword: {$focusKeyword}\n"
+            . "- Audience: {$targetAudience}\n\n"
+            . "Return ONLY valid JSON:\n"
+            . "{\n"
+            . "  \"title\": \"Catchy SEO article title <= 70 chars\",\n"
+            . "  \"slug\": \"url-friendly-slug\",\n"
+            . "  \"meta_title\": \"<= 60 chars\",\n"
+            . "  \"meta_description\": \"140-155 chars\",\n"
+            . "  \"keywords\": \"comma-separated keywords\",\n"
+            . "  \"content_html\": \"Full structured HTML article (<h2>, <h3>, <p>, <ul><li>) around 650-850 words, naturally linking/mentioning renting vs buying at Sri Shringarr Vile Parle East Mumbai showroom and online\",\n"
+            . "  \"internal_links_suggestions\": [\"/bridal-collections\", \"/jewellery\", \"...\"]\n"
+            . "}";
+
+        return $this->generate($prompt, true, 0.55, 75, 'smart');
+    }
+
+    public function generateGbpContent(string $mode, string $context): array
+    {
+        $prompt = $this->brandContext() . "\n"
+            . "Act as a Local SEO Specialist for Google Business Profile (Vile Parle East, Mumbai showroom).\n"
+            . "Task Mode: {$mode}\n"
+            . "Context / Details: {$context}\n\n"
+            . "Return ONLY valid JSON:\n"
+            . "{\n"
+            . "  \"gbp_post_title\": \"Short update headline\",\n"
+            . "  \"gbp_post_body\": \"120-180 word Google Business Profile update with local Mumbai/Vile Parle keywords and clear Call/Visit/Book CTA\",\n"
+            . "  \"cta_type\": \"BOOK | LEARN_MORE | CALL\",\n"
+            . "  \"review_reply_template\": \"Warm, keyword-rich reply to customer review\",\n"
+            . "  \"qa_pairs\": [{\"question\": \"...\", \"answer\": \"...\"}]\n"
+            . "}";
+
+        return $this->generate($prompt, true, 0.45, 60, 'smart');
+    }
+
+    public function generateAgencyActionPlan(array $healthStats, array $pendingChecklist): array
+    {
+        $statsJson = json_encode($healthStats, JSON_PRETTY_PRINT);
+        $tasksList = implode("\n", array_map(fn($t) => "- [{$t['phase']}] {$t['title']} ({$t['status']})", array_slice($pendingChecklist, 0, 25)));
+
+        $prompt = $this->brandContext() . "\n"
+            . "Act as the Lead SEO Agency Director speaking to a non-technical store owner. Review Sri Shringarr's live metrics and checklist:\n"
+            . "Live Catalog & SEO Stats:\n{$statsJson}\n\n"
+            . "Checklist Items:\n{$tasksList}\n\n"
+            . "Return ONLY valid JSON:\n"
+            . "{\n"
+            . "  \"executive_summary\": \"3-4 simple sentences explaining where the website stands today and what brings more Rent & Buy orders fastest\",\n"
+            . "  \"priority_score_estimate\": 45,\n"
+            . "  \"top_5_actions_this_week\": [{\"action\": \"Clear plain-English step\", \"reason\": \"Why this matters for Google & customers\", \"expected_impact\": \"High | Medium\", \"module_tab\": \"products | keywords | technical | schema | blogs\"}],\n"
+            . "  \"30_60_90_plan\": {\"day_30\": \"...\", \"day_60\": \"...\", \"day_90\": \"...\"}\n"
+            . "}";
+
+        return $this->generate($prompt, true, 0.35, 60, 'smart');
+    }
+
+    public function chatWithDirector(string $userMessage, array $healthStats): array
+    {
+        $statsJson = json_encode($healthStats);
+        $prompt = $this->brandContext() . "\n"
+            . "You are the dedicated AI SEO Agency Director for Sri Shringarr.\n"
+            . "Live Store SEO Snapshot: {$statsJson}\n\n"
+            . "Store Owner Question: {$userMessage}\n\n"
+            . "Give clear, simple, step-by-step guidance tailored to Sri Shringarr's Rent + Sell business and Mumbai showroom. "
+            . "End with a short 'What to do next' 2-step recommendation.";
+
+        return $this->generate($prompt, false, 0.45, 60, 'smart');
+    }
+}
