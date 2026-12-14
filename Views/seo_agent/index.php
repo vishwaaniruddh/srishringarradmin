@@ -149,27 +149,42 @@
         }
         .tab-panel { display: none; }
         .tab-panel.active { display: block; }
-        .shadcn-table { width: 100%; border-collapse: collapse; }
+        .shadcn-table { width: 100% !important; border-collapse: collapse !important; table-layout: fixed !important; }
         .shadcn-table th {
-            background: #f8fafc;
-            padding: 9px 14px;
-            font-size: 11px;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-            color: #64748b;
-            border-bottom: 1px solid #e2e8f0;
-            text-align: left;
-            white-space: nowrap;
+            background: #f8fafc !important;
+            padding: 9px 10px !important;
+            font-size: 11px !important;
+            font-weight: 600 !important;
+            text-transform: uppercase !important;
+            letter-spacing: 0.04em !important;
+            color: #64748b !important;
+            border-bottom: 1px solid #e2e8f0 !important;
+            text-align: left !important;
+            white-space: normal !important;
+            word-break: break-word !important;
+            vertical-align: middle !important;
         }
         .shadcn-table td {
-            padding: 10px 14px;
-            vertical-align: top;
-            border-bottom: 1px solid #f1f5f9;
-            font-size: 12.5px;
-            color: #0f172a;
+            padding: 10px !important;
+            vertical-align: top !important;
+            border-bottom: 1px solid #f1f5f9 !important;
+            font-size: 12.5px !important;
+            color: #0f172a !important;
+            white-space: normal !important;
+            overflow-wrap: anywhere !important;
+            word-break: break-word !important;
+        }
+        .shadcn-table th[style*="text-align:right"],
+        .shadcn-table td[style*="text-align:right"] {
+            text-align: right !important;
         }
         .shadcn-table tbody tr:hover td { background: #f8fafc; }
+        .clamp-2 {
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
         .guide-banner {
             background: #f8fafc;
             border: 1px solid #e2e8f0;
@@ -362,14 +377,14 @@
                                         ?>
                                     </span>
                                 </div>
-                                <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
+                                <div class="max-h-[520px] overflow-y-auto">
                                     <table class="shadcn-table">
                                         <thead>
                                             <tr>
-                                                <th style="width:115px;">Status</th>
+                                                <th style="width:120px;">Status</th>
                                                 <th>Task &amp; Plain-English Meaning</th>
-                                                <th style="width:85px;">Priority</th>
-                                                <th style="width:105px; text-align:right;">Action</th>
+                                                <th style="width:76px;">Priority</th>
+                                                <th style="width:94px; text-align:right;">Action</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -385,7 +400,7 @@
                                                     <td>
                                                         <div class="text-[11px] font-medium text-slate-500"><?php echo htmlspecialchars($t['phase']); ?></div>
                                                         <div class="font-medium text-slate-900"><?php echo htmlspecialchars($t['title']); ?></div>
-                                                        <div class="text-xs text-slate-500 mt-0.5"><?php echo htmlspecialchars($t['description'] ?? ''); ?></div>
+                                                        <div class="text-xs text-slate-500 mt-0.5 clamp-2" title="<?php echo htmlspecialchars($t['description'] ?? ''); ?>"><?php echo htmlspecialchars($t['description'] ?? ''); ?></div>
                                                     </td>
                                                     <td>
                                                         <span class="shadcn-badge uppercase text-[10px]"><?php echo htmlspecialchars($t['priority']); ?></span>
@@ -451,7 +466,7 @@
                             <div class="shadcn-icon-box"><i class="fa-solid fa-circle-info"></i></div>
                             <div>
                                 <div class="font-semibold text-slate-900">How Product Auto-SEO Works</div>
-                                <div class="text-slate-600 mt-0.5">Pick a filter below (start with <strong>Weak / Placeholder Names</strong> or <strong>Needs SEO</strong>). Click <strong>Auto-Fix</strong> on a row — or <strong>Auto-Fix Next 5 / 10 SKUs</strong> — and Gemini automatically generates the best Google Title, Meta Description, Rent/Buy Keywords, Short Description, and Full Product Description, saves them into your DB, and your live website (`API/v1/product-detail.php` + React `<SEO />`) picks them up automatically.</div>
+                                <div class="text-slate-600 mt-0.5">Pick a filter below (start with <strong>Weak / Placeholder Names</strong> or <strong>Needs SEO</strong>). Click <strong>Auto-Fix</strong> on a row — or <strong>Auto-Fix Next 5 / 10 SKUs</strong> — and Gemini automatically generates the best Google Title, Meta Description, Rent/Buy Keywords, Short Description, and Full Product Description, saves them into your DB, and your live website (`API/v1/product-detail.php` + React `&lt;SEO /&gt;`) picks them up automatically.</div>
                             </div>
                         </div>
 
@@ -493,16 +508,16 @@
 
                             <div id="bulkSeoLog" class="hidden px-4 py-3 bg-slate-900 text-slate-100 font-mono text-xs max-h-40 overflow-y-auto"></div>
 
-                            <div class="overflow-x-auto">
+                            <div>
                                 <table class="shadcn-table">
                                     <thead>
                                         <tr>
-                                            <th>SKU &amp; Type</th>
-                                            <th>Current Name</th>
-                                            <th>Meta Title (Google Heading)</th>
-                                            <th>Meta Description (Google Snippet)</th>
-                                            <th>Rent / Sale</th>
-                                            <th style="text-align:right; width:210px;">Actions</th>
+                                            <th style="width:14%;">SKU &amp; Type</th>
+                                            <th style="width:24%;">Current Name</th>
+                                            <th style="width:18%;">Meta Title</th>
+                                            <th style="width:18%;">Meta Description</th>
+                                            <th style="width:10%;">Rent / Sale</th>
+                                            <th style="width:16%; text-align:right;">Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody id="prodTableBody">
@@ -512,19 +527,22 @@
                                             <?php foreach ($products as $p): ?>
                                                 <tr data-id="<?php echo (int)$p['id']; ?>" data-type="<?php echo htmlspecialchars($p['type']); ?>">
                                                     <td>
-                                                        <div class="font-mono font-semibold text-slate-900"><?php echo htmlspecialchars($p['code']); ?></div>
+                                                        <div class="font-mono font-semibold text-slate-900 truncate" title="<?php echo htmlspecialchars($p['code']); ?>"><?php echo htmlspecialchars($p['code']); ?></div>
                                                         <span class="shadcn-badge mt-1"><?php echo htmlspecialchars($p['type']); ?> #<?php echo (int)$p['id']; ?></span>
                                                     </td>
-                                                    <td class="max-w-xs">
-                                                        <div class="font-medium text-slate-900"><?php echo htmlspecialchars($p['name'] ?: '(empty)'); ?></div>
-                                                        <div class="text-[11px] text-slate-500"><?php echo htmlspecialchars($p['category_name']); ?></div>
+                                                    <td>
+                                                        <div class="font-medium text-slate-900 clamp-2" title="<?php echo htmlspecialchars($p['name'] ?: '(empty)'); ?>"><?php echo htmlspecialchars($p['name'] ?: '(empty)'); ?></div>
+                                                        <div class="text-[11px] text-slate-500 truncate mt-0.5"><?php echo htmlspecialchars($p['category_name']); ?></div>
                                                     </td>
-                                                    <td class="max-w-xs text-xs text-slate-600"><?php echo htmlspecialchars($p['meta_title'] ?: '— missing —'); ?></td>
-                                                    <td class="max-w-xs text-xs text-slate-600"><?php echo htmlspecialchars(substr((string)($p['meta_description'] ?: '— missing —'), 0, 90)); ?></td>
-                                                    <td class="text-xs font-mono">₹<?php echo htmlspecialchars((string)$p['rent_price']); ?> / ₹<?php echo htmlspecialchars((string)$p['sales_price']); ?></td>
+                                                    <td class="text-xs text-slate-600"><div class="clamp-2" title="<?php echo htmlspecialchars($p['meta_title'] ?: ''); ?>"><?php echo htmlspecialchars($p['meta_title'] ?: '— missing —'); ?></div></td>
+                                                    <td class="text-xs text-slate-600"><div class="clamp-2" title="<?php echo htmlspecialchars($p['meta_description'] ?: ''); ?>"><?php echo htmlspecialchars($p['meta_description'] ?: '— missing —'); ?></div></td>
+                                                    <td class="text-xs font-mono">
+                                                        <div>₹<?php echo htmlspecialchars((string)$p['rent_price']); ?></div>
+                                                        <div class="text-slate-500">₹<?php echo htmlspecialchars((string)$p['sales_price']); ?></div>
+                                                    </td>
                                                     <td style="text-align:right;">
-                                                        <div class="inline-flex gap-1.5">
-                                                            <button type="button" class="shadcn-btn shadcn-btn-sm btn-preview-seo" data-id="<?php echo (int)$p['id']; ?>" data-type="<?php echo htmlspecialchars($p['type']); ?>">AI Preview</button>
+                                                        <div class="flex flex-wrap justify-end gap-1">
+                                                            <button type="button" class="shadcn-btn shadcn-btn-sm btn-preview-seo" data-id="<?php echo (int)$p['id']; ?>" data-type="<?php echo htmlspecialchars($p['type']); ?>">Preview</button>
                                                             <button type="button" class="shadcn-btn shadcn-btn-sm shadcn-btn-primary btn-autosave-seo" data-id="<?php echo (int)$p['id']; ?>" data-type="<?php echo htmlspecialchars($p['type']); ?>">Auto-Fix</button>
                                                         </div>
                                                     </td>
@@ -954,16 +972,16 @@
                                 </div>
                             </div>
 
-                            <div class="overflow-x-auto max-h-[480px] overflow-y-auto">
+                            <div class="max-h-[480px] overflow-y-auto">
                                 <table class="shadcn-table">
                                     <thead>
                                         <tr>
-                                            <th>Time</th>
-                                            <th>Action &amp; Target</th>
-                                            <th>Status &amp; Model</th>
-                                            <th>Saved To</th>
-                                            <th>Tokens / Time</th>
-                                            <th style="text-align:right;">Inspect</th>
+                                            <th style="width:14%;">Time</th>
+                                            <th style="width:35%;">Action &amp; Target</th>
+                                            <th style="width:17%;">Status &amp; Model</th>
+                                            <th style="width:12%;">Saved To</th>
+                                            <th style="width:12%;">Tokens / Time</th>
+                                            <th style="width:10%; text-align:right;">Inspect</th>
                                         </tr>
                                     </thead>
                                     <tbody id="logsTableBody">
@@ -972,21 +990,22 @@
                                         <?php else: ?>
                                             <?php foreach ($logs as $lg): ?>
                                                 <tr>
-                                                    <td class="text-xs font-mono text-slate-500 whitespace-nowrap"><?php echo htmlspecialchars((string)($lg['created_at'] ?? '')); ?></td>
+                                                    <td class="text-xs font-mono text-slate-500"><?php echo htmlspecialchars((string)($lg['created_at'] ?? '')); ?></td>
                                                     <td>
                                                         <div class="font-semibold text-slate-900 text-xs"><?php echo htmlspecialchars((string)($lg['action_type'] ?? '')); ?></div>
-                                                        <div class="text-[11px] font-mono text-slate-500"><?php echo htmlspecialchars((string)($lg['target_ref'] ?? '')); ?></div>
-                                                        <div class="text-xs text-slate-600 mt-0.5"><?php echo htmlspecialchars((string)($lg['summary'] ?? '')); ?></div>
+                                                        <div class="text-[11px] font-mono text-slate-500 truncate"><?php echo htmlspecialchars((string)($lg['target_ref'] ?? '')); ?></div>
+                                                        <div class="text-xs text-slate-600 mt-0.5 clamp-2" title="<?php echo htmlspecialchars((string)($lg['summary'] ?? '')); ?>"><?php echo htmlspecialchars((string)($lg['summary'] ?? '')); ?></div>
                                                     </td>
                                                     <td class="text-xs">
                                                         <span class="shadcn-badge"><?php echo htmlspecialchars((string)($lg['status'] ?? 'success')); ?></span>
-                                                        <div class="text-[11px] font-mono text-slate-600 mt-1">
+                                                        <div class="text-[11px] font-mono text-slate-600 mt-1 truncate" title="<?php echo htmlspecialchars((string)($lg['model_used'] ?: $lg['model_requested'] ?: '-')); ?>">
                                                             <?php echo htmlspecialchars((string)($lg['model_used'] ?: $lg['model_requested'] ?: '-')); ?>
                                                         </div>
                                                     </td>
                                                     <td class="text-xs font-mono text-slate-600"><?php echo htmlspecialchars((string)($lg['saved_tables'] ?: '-')); ?></td>
-                                                    <td class="text-xs font-mono text-slate-600 whitespace-nowrap">
-                                                        <?php echo (int)($lg['tokens_used'] ?? 0); ?> tok · <?php echo (int)($lg['latency_ms'] ?? 0); ?>ms
+                                                    <td class="text-xs font-mono text-slate-600">
+                                                        <div><?php echo (int)($lg['tokens_used'] ?? 0); ?> tok</div>
+                                                        <div class="text-slate-400"><?php echo (int)($lg['latency_ms'] ?? 0); ?> ms</div>
                                                     </td>
                                                     <td style="text-align:right;">
                                                         <button type="button" class="shadcn-btn shadcn-btn-sm btn-inspect-log"
@@ -1195,19 +1214,22 @@
                 tbody.innerHTML = (res.products || []).map(p => `
                     <tr data-id="${p.id}" data-type="${escHtml(p.type)}">
                         <td>
-                            <div class="font-mono font-semibold text-slate-900">${escHtml(p.code)}</div>
+                            <div class="font-mono font-semibold text-slate-900 truncate" title="${escHtml(p.code)}">${escHtml(p.code)}</div>
                             <span class="shadcn-badge mt-1">${escHtml(p.type)} #${p.id}</span>
                         </td>
-                        <td class="max-w-xs">
-                            <div class="font-medium text-slate-900">${escHtml(p.name || '(empty)')}</div>
-                            <div class="text-[11px] text-slate-500">${escHtml(p.category_name)}</div>
+                        <td>
+                            <div class="font-medium text-slate-900 clamp-2" title="${escHtml(p.name || '(empty)')}">${escHtml(p.name || '(empty)')}</div>
+                            <div class="text-[11px] text-slate-500 truncate mt-0.5">${escHtml(p.category_name)}</div>
                         </td>
-                        <td class="max-w-xs text-xs text-slate-600">${escHtml(p.meta_title || '— missing —')}</td>
-                        <td class="max-w-xs text-xs text-slate-600">${escHtml((p.meta_description || '— missing —').slice(0, 90))}</td>
-                        <td class="text-xs font-mono">₹${escHtml(p.rent_price)} / ₹${escHtml(p.sales_price)}</td>
+                        <td class="text-xs text-slate-600"><div class="clamp-2" title="${escHtml(p.meta_title || '')}">${escHtml(p.meta_title || '— missing —')}</div></td>
+                        <td class="text-xs text-slate-600"><div class="clamp-2" title="${escHtml(p.meta_description || '')}">${escHtml(p.meta_description || '— missing —')}</div></td>
+                        <td class="text-xs font-mono">
+                            <div>₹${escHtml(p.rent_price)}</div>
+                            <div class="text-slate-500">₹${escHtml(p.sales_price)}</div>
+                        </td>
                         <td style="text-align:right;">
-                            <div class="inline-flex gap-1.5">
-                                <button type="button" class="shadcn-btn shadcn-btn-sm btn-preview-seo" data-id="${p.id}" data-type="${escHtml(p.type)}">AI Preview</button>
+                            <div class="flex flex-wrap justify-end gap-1">
+                                <button type="button" class="shadcn-btn shadcn-btn-sm btn-preview-seo" data-id="${p.id}" data-type="${escHtml(p.type)}">Preview</button>
                                 <button type="button" class="shadcn-btn shadcn-btn-sm shadcn-btn-primary btn-autosave-seo" data-id="${p.id}" data-type="${escHtml(p.type)}">Auto-Fix</button>
                             </div>
                         </td>
@@ -1520,18 +1542,21 @@
                 const tbody = document.getElementById('logsTableBody');
                 tbody.innerHTML = (res.logs || []).map(lg => `
                     <tr>
-                        <td class="text-xs font-mono text-slate-500 whitespace-nowrap">${escHtml(lg.created_at || '')}</td>
+                        <td class="text-xs font-mono text-slate-500">${escHtml(lg.created_at || '')}</td>
                         <td>
                             <div class="font-semibold text-slate-900 text-xs">${escHtml(lg.action_type || '')}</div>
-                            <div class="text-[11px] font-mono text-slate-500">${escHtml(lg.target_ref || '')}</div>
-                            <div class="text-xs text-slate-600 mt-0.5">${escHtml(lg.summary || '')}</div>
+                            <div class="text-[11px] font-mono text-slate-500 truncate">${escHtml(lg.target_ref || '')}</div>
+                            <div class="text-xs text-slate-600 mt-0.5 clamp-2" title="${escHtml(lg.summary || '')}">${escHtml(lg.summary || '')}</div>
                         </td>
                         <td class="text-xs">
                             <span class="shadcn-badge">${escHtml(lg.status || 'success')}</span>
-                            <div class="text-[11px] font-mono text-slate-600 mt-1">${escHtml(lg.model_used || lg.model_requested || '-')}</div>
+                            <div class="text-[11px] font-mono text-slate-600 mt-1 truncate">${escHtml(lg.model_used || lg.model_requested || '-')}</div>
                         </td>
                         <td class="text-xs font-mono text-slate-600">${escHtml(lg.saved_tables || '-')}</td>
-                        <td class="text-xs font-mono text-slate-600 whitespace-nowrap">${lg.tokens_used || 0} tok · ${lg.latency_ms || 0}ms</td>
+                        <td class="text-xs font-mono text-slate-600">
+                            <div>${lg.tokens_used || 0} tok</div>
+                            <div class="text-slate-400">${lg.latency_ms || 0} ms</div>
+                        </td>
                         <td style="text-align:right;">
                             <button type="button" class="shadcn-btn shadcn-btn-sm btn-inspect-log" data-log="${escHtml(JSON.stringify(lg))}">Inspect</button>
                         </td>
