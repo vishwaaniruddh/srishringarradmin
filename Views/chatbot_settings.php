@@ -1,171 +1,162 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Chatbot Settings - Srishringarr Admin</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Work+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <style>
-        body {
-            background: #000;
-            color: #fff;
-            font-family: 'Work Sans', sans-serif;
-            -webkit-font-smoothing: antialiased;
-        }
-        .dash-card {
-            background: rgba(24, 24, 27, 0.4);
-            border: 1px solid rgba(255, 255, 255, 0.05);
-            border-radius: 12px;
-            backdrop-filter: blur(10px);
-        }
-        .input-dark {
-            background: rgba(0,0,0,0.4);
-            border: 1px solid rgba(255,255,255,0.1);
-            color: #e5e2e1;
-            transition: all 0.2s;
-        }
-        .input-dark:focus {
-            border-color: #f47d31;
-            box-shadow: 0 0 0 2px rgba(244,125,49,0.1);
-            outline: none;
-        }
-        .btn-primary {
-            background: linear-gradient(135deg, #f47d31 0%, #e06b22 100%);
-            color: white;
-            transition: all 0.2s;
-        }
-        .btn-primary:hover {
-            transform: translateY(-1px);
-            box-shadow: 0 4px 15px rgba(244,125,49,0.2);
-        }
-    </style>
+    <title>Chatbot &amp; Knowledge Base - Srishringarr</title>
+    <?php include __DIR__ . '/partials/head.php'; ?>
+    <?php include __DIR__ . '/partials/shadcn_styles.php'; ?>
 </head>
-<body class="flex min-h-screen overflow-hidden">
-    
-    <!-- Sidebar -->
-    <?php include 'partials/sidebar.php'; ?>
+<body class="bg-slate-50 font-sans text-slate-900">
+    <?php $tab = $tab ?? 'config'; $ss = $siteSettings ?? []; ?>
+    <div class="flex min-h-screen">
+        <?php include __DIR__ . '/partials/sidebar.php'; ?>
 
-    <!-- Main Content -->
-    <div class="flex-1 flex flex-col h-screen overflow-hidden relative z-0">
-        <!-- Topbar -->
-        <?php $pageTitle = 'Chatbot Settings'; include 'partials/topbar.php'; ?>
+        <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
+            <?php $pageTitle = 'Chatbot & Knowledge Base'; include __DIR__ . '/partials/topbar.php'; ?>
 
-        <!-- Main Scrollable Area -->
-        <main class="flex-1 overflow-y-auto p-8 custom-scrollbar">
-            
-            <div class="max-w-4xl mx-auto">
-                <div class="mb-8">
-                    <h2 class="text-2xl font-bold font-['Manrope'] mb-2">AI Configuration</h2>
-                    <p class="text-zinc-400 text-sm">Configure the AI model provider and API keys used for the assistant.</p>
-                </div>
+            <main class="flex-1 overflow-y-auto p-6 lg:p-7">
+                <div class="page-container max-w-5xl">
 
-                <?php if ($success): ?>
-                <div class="mb-6 p-4 rounded-lg bg-green-500/10 border border-green-500/20 flex items-center gap-3">
-                    <span class="material-symbols-outlined text-green-500">check_circle</span>
-                    <span class="text-green-400 text-sm font-medium">Settings saved successfully!</span>
-                </div>
-                <?php endif; ?>
-
-                <form action="index.php?controller=chatbot&action=saveSettings" method="POST" class="space-y-6">
-                    
-                    <!-- Active Provider Selection -->
-                    <div class="dash-card p-6 border-l-4 border-l-orange-500">
-                        <h3 class="text-lg font-semibold font-['Manrope'] mb-4 flex items-center gap-2">
-                            <span class="material-symbols-outlined text-orange-500 text-[20px]">smart_toy</span>
-                            Active AI Model
-                        </h3>
-                        
-                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            <!-- Groq Option -->
-                            <label class="relative cursor-pointer">
-                                <input type="radio" name="provider" value="groq" class="peer sr-only" <?php echo $provider === 'groq' ? 'checked' : ''; ?>>
-                                <div class="p-4 rounded-xl border border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800 transition-colors peer-checked:border-orange-500 peer-checked:bg-orange-500/5">
-                                    <div class="flex items-center justify-between mb-2">
-                                        <div class="font-semibold text-white">Groq</div>
-                                        <div class="w-4 h-4 rounded-full border-2 border-zinc-600 peer-checked:border-orange-500 peer-checked:bg-orange-500 flex items-center justify-center">
-                                            <div class="w-2 h-2 rounded-full bg-white opacity-0 peer-checked:opacity-100 transition-opacity"></div>
-                                        </div>
-                                    </div>
-                                    <div class="text-xs text-zinc-400">Llama 3.3 70B (Recommended, Free & Fast)</div>
-                                </div>
-                            </label>
-
-                            <!-- Gemini Option -->
-                            <label class="relative cursor-pointer">
-                                <input type="radio" name="provider" value="gemini" class="peer sr-only" <?php echo $provider === 'gemini' ? 'checked' : ''; ?>>
-                                <div class="p-4 rounded-xl border border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800 transition-colors peer-checked:border-orange-500 peer-checked:bg-orange-500/5">
-                                    <div class="flex items-center justify-between mb-2">
-                                        <div class="font-semibold text-white">Google Gemini</div>
-                                        <div class="w-4 h-4 rounded-full border-2 border-zinc-600 peer-checked:border-orange-500 peer-checked:bg-orange-500 flex items-center justify-center">
-                                            <div class="w-2 h-2 rounded-full bg-white opacity-0 peer-checked:opacity-100 transition-opacity"></div>
-                                        </div>
-                                    </div>
-                                    <div class="text-xs text-zinc-400">Gemini 2.5 Flash</div>
-                                </div>
-                            </label>
-
-                            <!-- OpenRouter Option -->
-                            <label class="relative cursor-pointer">
-                                <input type="radio" name="provider" value="openrouter" class="peer sr-only" <?php echo $provider === 'openrouter' ? 'checked' : ''; ?>>
-                                <div class="p-4 rounded-xl border border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800 transition-colors peer-checked:border-orange-500 peer-checked:bg-orange-500/5">
-                                    <div class="flex items-center justify-between mb-2">
-                                        <div class="font-semibold text-white">OpenRouter</div>
-                                        <div class="w-4 h-4 rounded-full border-2 border-zinc-600 peer-checked:border-orange-500 peer-checked:bg-orange-500 flex items-center justify-center">
-                                            <div class="w-2 h-2 rounded-full bg-white opacity-0 peer-checked:opacity-100 transition-opacity"></div>
-                                        </div>
-                                    </div>
-                                    <div class="text-xs text-zinc-400">DeepSeek Chat V3 (Free tier available)</div>
-                                </div>
-                            </label>
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
+                        <div>
+                            <h1 class="text-xl font-semibold text-slate-900 tracking-tight">AI Chatbot &amp; Concierge Knowledge Base</h1>
+                            <p class="text-xs text-slate-500 mt-1">Configure AI provider keys, showroom welcome prompts, and custom store FAQ answers.</p>
+                        </div>
+                        <div class="shadcn-tabs mb-0">
+                            <a href="index.php?controller=chatbot&action=settings&tab=config" class="shadcn-tab <?php echo $tab === 'config' ? 'active' : ''; ?>">AI Keys</a>
+                            <a href="index.php?controller=chatbot&action=settings&tab=concierge" class="shadcn-tab <?php echo $tab === 'concierge' ? 'active' : ''; ?>">Concierge &amp; Info</a>
+                            <a href="index.php?controller=chatbot&action=settings&tab=qna" class="shadcn-tab <?php echo $tab === 'qna' ? 'active' : ''; ?>">Q&amp;A Knowledge Base</a>
                         </div>
                     </div>
 
-                    <!-- API Keys -->
-                    <div class="dash-card p-6">
-                        <h3 class="text-lg font-semibold font-['Manrope'] mb-4 flex items-center gap-2">
-                            <span class="material-symbols-outlined text-zinc-400 text-[20px]">key</span>
-                            API Keys
-                        </h3>
-                        
-                        <div class="space-y-5">
-                            <!-- Groq Key -->
-                            <div>
-                                <label class="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">Groq API Key</label>
-                                <input type="password" name="groq_key" value="<?php echo htmlspecialchars($groqKey); ?>" class="input-dark w-full px-4 py-3 rounded-lg text-sm font-mono" placeholder="gsk_...">
-                                <p class="text-xs text-zinc-500 mt-1">Get your free key at <a href="https://console.groq.com/keys" target="_blank" class="text-orange-500 hover:underline">console.groq.com/keys</a></p>
+                    <?php if (!empty($success)): ?>
+                        <div class="shadcn-card border-slate-300 mb-4"><div class="shadcn-card-body py-3 text-xs flex items-center gap-2"><span class="status-dot status-dot-ok"></span><span>Settings saved successfully.</span></div></div>
+                    <?php endif; ?>
+
+                    <?php if ($tab === 'config'): ?>
+                        <form action="index.php?controller=chatbot&action=saveSettings" method="POST" class="space-y-5">
+                            <input type="hidden" name="form_mode" value="provider">
+                            <div class="shadcn-card">
+                                <div class="shadcn-card-header"><span class="text-xs font-semibold uppercase tracking-wider text-slate-900">Active AI Provider</span></div>
+                                <div class="shadcn-card-body grid grid-cols-1 md:grid-cols-3 gap-3">
+                                    <label class="p-3.5 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50">
+                                        <div class="flex items-center justify-between font-semibold text-sm"><span>Google Gemini</span><input type="radio" name="provider" value="gemini" <?php echo $provider === 'gemini' ? 'checked' : ''; ?>></div>
+                                        <div class="text-xs text-slate-500 mt-1">Gemini Flash / Pro reasoning</div>
+                                    </label>
+                                    <label class="p-3.5 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50">
+                                        <div class="flex items-center justify-between font-semibold text-sm"><span>Groq (Llama 3.3 70B)</span><input type="radio" name="provider" value="groq" <?php echo $provider === 'groq' ? 'checked' : ''; ?>></div>
+                                        <div class="text-xs text-slate-500 mt-1">Ultra-low latency inference</div>
+                                    </label>
+                                    <label class="p-3.5 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50">
+                                        <div class="flex items-center justify-between font-semibold text-sm"><span>OpenRouter</span><input type="radio" name="provider" value="openrouter" <?php echo $provider === 'openrouter' ? 'checked' : ''; ?>></div>
+                                        <div class="text-xs text-slate-500 mt-1">DeepSeek / multi-model routing</div>
+                                    </label>
+                                </div>
                             </div>
 
-                            <!-- Gemini Key -->
-                            <div>
-                                <label class="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">Google Gemini API Key</label>
-                                <input type="password" name="gemini_key" value="<?php echo htmlspecialchars($geminiKey); ?>" class="input-dark w-full px-4 py-3 rounded-lg text-sm font-mono" placeholder="AIzaSy...">
-                                <p class="text-xs text-zinc-500 mt-1">Get your free key at <a href="https://aistudio.google.com/apikey" target="_blank" class="text-orange-500 hover:underline">aistudio.google.com/apikey</a></p>
+                            <div class="shadcn-card">
+                                <div class="shadcn-card-header"><span class="text-xs font-semibold uppercase tracking-wider text-slate-900">Provider API Keys</span></div>
+                                <div class="shadcn-card-body space-y-3.5">
+                                    <div><label class="shadcn-label">Gemini API Key</label><input type="password" name="gemini_key" class="shadcn-input font-mono text-xs" value="<?php echo htmlspecialchars($geminiKey); ?>"></div>
+                                    <div><label class="shadcn-label">Groq API Key</label><input type="password" name="groq_key" class="shadcn-input font-mono text-xs" value="<?php echo htmlspecialchars($groqKey); ?>"></div>
+                                    <div><label class="shadcn-label">OpenRouter API Key</label><input type="password" name="openrouter_key" class="shadcn-input font-mono text-xs" value="<?php echo htmlspecialchars($openrouterKey); ?>"></div>
+                                    <button type="submit" class="shadcn-btn shadcn-btn-primary">Save Provider Configuration</button>
+                                </div>
+                            </div>
+                        </form>
+
+                    <?php elseif ($tab === 'concierge'): ?>
+                        <form action="index.php?controller=chatbot&action=saveSettings" method="POST" class="shadcn-card">
+                            <div class="shadcn-card-header"><span class="text-xs font-semibold uppercase tracking-wider text-slate-900">Concierge Identity, Welcome Message &amp; Contact Info (`site_settings`)</span></div>
+                            <div class="shadcn-card-body space-y-3.5">
+                                <input type="hidden" name="form_mode" value="concierge">
+                                <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-800">
+                                    <input type="checkbox" name="chatbot_enabled" <?php echo ($ss['chatbot_enabled'] ?? '1') === '1' ? 'checked' : ''; ?>> Enable Chatbot Widget on Storefront
+                                </label>
+                                <div>
+                                    <label class="shadcn-label">Welcome Greeting</label>
+                                    <input type="text" name="chatbot_welcome_message" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_welcome_message'] ?? 'Namaste! Welcome to Sri Shringarr Fashion Studio. Ask me about renting or buying bridal lehengas & Kundan jewellery.')); ?>">
+                                </div>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                                    <div><label class="shadcn-label">Primary Phone</label><input type="text" name="chatbot_phone_1" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_phone_1'] ?? '+91-9324243011')); ?>"></div>
+                                    <div><label class="shadcn-label">Secondary Phone</label><input type="text" name="chatbot_phone_2" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_phone_2'] ?? '+91-7506628663')); ?>"></div>
+                                    <div><label class="shadcn-label">Concierge Email</label><input type="email" name="chatbot_email" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_email'] ?? 'rajanipodar@gmail.com')); ?>"></div>
+                                    <div><label class="shadcn-label">Studio Timings</label><input type="text" name="chatbot_hours" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_hours'] ?? 'Mon-Sun 11:00 AM - 8:30 PM')); ?>"></div>
+                                </div>
+                                <div>
+                                    <label class="shadcn-label">Showroom Address</label>
+                                    <input type="text" name="chatbot_address" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_address'] ?? 'Shyamkamal Building B, Wing B-1, Flat 104, Agarwal Market, Vile Parle East, Mumbai - 400057')); ?>">
+                                </div>
+                                <div>
+                                    <label class="shadcn-label">System Prompt Instructions</label>
+                                    <textarea name="chatbot_system_prompt" rows="4" class="shadcn-textarea"><?php echo htmlspecialchars((string)($ss['chatbot_system_prompt'] ?? 'You are the polite, luxury bridal stylist assistant for Sri Shringarr Fashion Studio (Rent + Buy designer outfits and bridal jewellery in Vile Parle East, Mumbai).')); ?></textarea>
+                                </div>
+                                <button type="submit" class="shadcn-btn shadcn-btn-primary">Save Concierge Settings</button>
+                            </div>
+                        </form>
+
+                    <?php elseif ($tab === 'qna'): ?>
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                            <div class="lg:col-span-4 shadcn-card">
+                                <div class="shadcn-card-header"><span class="text-xs font-semibold uppercase tracking-wider text-slate-900">Add Knowledge Q&amp;A</span></div>
+                                <form action="index.php?controller=chatbot&action=saveSettings" method="POST" class="shadcn-card-body space-y-3">
+                                    <input type="hidden" name="form_mode" value="qna_add">
+                                    <div>
+                                        <label class="shadcn-label">Category</label>
+                                        <select name="category" class="shadcn-select">
+                                            <option value="Rental Policy">Rental Policy</option>
+                                            <option value="Shipping &amp; Delivery">Shipping &amp; Delivery</option>
+                                            <option value="Fittings &amp; Alterations">Fittings &amp; Alterations</option>
+                                            <option value="General">General</option>
+                                        </select>
+                                    </div>
+                                    <div><label class="shadcn-label">Customer Question *</label><input type="text" name="question" required class="shadcn-input" placeholder="e.g. How many days is a rental valid?"></div>
+                                    <div><label class="shadcn-label">Bot Answer *</label><textarea name="answer" required rows="3" class="shadcn-textarea" placeholder="Standard rental is 3 days with refundable deposit..."></textarea></div>
+                                    <button type="submit" class="shadcn-btn shadcn-btn-primary w-full">Add FAQ Entry</button>
+                                </form>
                             </div>
 
-                            <!-- OpenRouter Key -->
-                            <div>
-                                <label class="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">OpenRouter API Key</label>
-                                <input type="password" name="openrouter_key" value="<?php echo htmlspecialchars($openrouterKey); ?>" class="input-dark w-full px-4 py-3 rounded-lg text-sm font-mono" placeholder="sk-or-v1-...">
-                                <p class="text-xs text-zinc-500 mt-1">Get your free key at <a href="https://openrouter.ai/keys" target="_blank" class="text-orange-500 hover:underline">openrouter.ai/keys</a></p>
+                            <div class="lg:col-span-8 shadcn-card">
+                                <div class="shadcn-card-header"><span class="text-xs font-semibold uppercase tracking-wider text-slate-900">Stored Q&amp;A Entries (<?php echo count($qnas ?? []); ?>)</span></div>
+                                <div class="overflow-x-auto">
+                                    <table class="shadcn-table">
+                                        <thead>
+                                            <tr>
+                                                <th style="width:6%;">#</th>
+                                                <th style="width:18%;">Category</th>
+                                                <th style="width:64%;">Question &amp; Answer</th>
+                                                <th style="width:12%; text-align:right;">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php if (empty($qnas)): ?>
+                                                <tr><td colspan="4" class="text-center text-slate-400 py-8">No Q&amp;A entries added yet.</td></tr>
+                                            <?php else: foreach ($qnas as $idx => $q): ?>
+                                                <tr>
+                                                    <td class="font-mono text-xs text-slate-500"><?php echo $idx + 1; ?></td>
+                                                    <td><span class="shadcn-badge"><?php echo htmlspecialchars($q['category']); ?></span></td>
+                                                    <td>
+                                                        <div class="font-semibold text-slate-900"><?php echo htmlspecialchars($q['question']); ?></div>
+                                                        <div class="text-xs text-slate-600 mt-0.5"><?php echo htmlspecialchars($q['answer']); ?></div>
+                                                    </td>
+                                                    <td style="text-align:right;">
+                                                        <form action="index.php?controller=chatbot&action=saveSettings" method="POST" class="inline">
+                                                            <input type="hidden" name="form_mode" value="qna_delete">
+                                                            <input type="hidden" name="id" value="<?php echo (int)$q['id']; ?>">
+                                                            <button type="submit" class="shadcn-btn shadcn-btn-sm">Delete</button>
+                                                        </form>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; endif; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
                             </div>
                         </div>
-                    </div>
+                    <?php endif; ?>
 
-                    <div class="flex justify-end">
-                        <button type="submit" class="btn-primary px-6 py-2.5 rounded-lg font-semibold text-sm flex items-center gap-2">
-                            <span class="material-symbols-outlined text-[18px]">save</span>
-                            Save Configuration
-                        </button>
-                    </div>
-
-                </form>
-            </div>
-        </main>
+                </div>
+            </main>
+        </div>
     </div>
-
-    <!-- Script for styling selected radio button (handled by CSS peer-checked in Tailwind) -->
 </body>
 </html>

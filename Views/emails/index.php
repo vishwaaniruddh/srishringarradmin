@@ -1,154 +1,211 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <title>Email Configuration - Srishringarr</title>
-    <?php include 'Views/partials/head.php'; ?>
+    <title>Email Center &amp; Templates - Srishringarr</title>
+    <?php include __DIR__ . '/../partials/head.php'; ?>
+    <?php include __DIR__ . '/../partials/shadcn_styles.php'; ?>
 </head>
-<body class="bg-gray-50 font-sans text-gray-900">
+<body class="bg-slate-50 font-sans text-slate-900">
+    <?php
+    $tab = $tab ?? 'smtp';
+    $activeTpl = $templates[$selectedTpl] ?? (reset($templates) ?: []);
+    ?>
+    <div class="flex min-h-screen">
+        <?php include __DIR__ . '/../partials/sidebar.php'; ?>
 
-    <div class="flex min-h-screen overflow-hidden">
-        <!-- Sidebar -->
-        <?php include 'Views/partials/sidebar.php'; ?>
-
-        <!-- Main Content -->
         <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
-            <!-- Top Header -->
-            <?php 
-            $pageTitle = 'Email Configuration';
-            include 'Views/partials/topbar.php'; 
-            ?>
+            <?php $pageTitle = 'Email Center & Templates'; include __DIR__ . '/../partials/topbar.php'; ?>
 
-            <!-- Content -->
-            <main class="flex-1 overflow-y-auto p-8 bg-gray-50/50">
-                
-                <?php if (isset($_GET['success'])): ?>
-                <div class="mb-8 p-4 bg-green-50 border border-green-100 text-green-600 rounded-xl flex items-center gap-3 animate-in fade-in slide-in-from-top-4">
-                    <i class="fas fa-check-circle"></i>
-                    <p class="text-sm font-bold">Configuration saved successfully!</p>
+            <main class="flex-1 overflow-y-auto p-6 lg:p-7">
+                <div class="page-container">
+
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
+                        <div>
+                            <h1 class="text-xl font-semibold text-slate-900 tracking-tight">Email Center, SMTP &amp; Templates</h1>
+                            <p class="text-xs text-slate-500 mt-1">Manage active SMTP server (`smtp_configs`), automated customer alerts, and editable transactional email templates.</p>
+                        </div>
+                        <div class="shadcn-tabs mb-0">
+                            <a href="index.php?controller=email&tab=smtp" class="shadcn-tab <?php echo $tab === 'smtp' ? 'active' : ''; ?>">SMTP &amp; Alerts</a>
+                            <a href="index.php?controller=email&tab=templates" class="shadcn-tab <?php echo $tab === 'templates' ? 'active' : ''; ?>">Email Templates</a>
+                        </div>
+                    </div>
+
+                    <?php if (!empty($flashMsg)): ?>
+                        <div class="shadcn-card border-slate-300 mb-4">
+                            <div class="shadcn-card-body py-3 text-xs flex items-center gap-2 text-slate-800">
+                                <span class="status-dot <?php echo $flashType === 'error' ? 'status-dot-warn' : 'status-dot-ok'; ?>"></span>
+                                <span><?php echo htmlspecialchars($flashMsg); ?></span>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+
+                    <?php if ($tab === 'smtp'): ?>
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                            <!-- Left 7 Cols: Active SMTP Profile Form -->
+                            <div class="lg:col-span-7 shadcn-card">
+                                <div class="shadcn-card-header">
+                                    <div>
+                                        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-900">Active SMTP Profile (`smtp_configs`)</h2>
+                                        <p class="text-xs text-slate-500">Used automatically by storefront order confirmations and admin status notifications.</p>
+                                    </div>
+                                    <span class="shadcn-badge">
+                                        <span class="status-dot <?php echo !empty($activeSmtp['smtp_host']) ? 'status-dot-ok' : 'status-dot-warn'; ?>"></span>
+                                        <?php echo !empty($activeSmtp['smtp_host']) ? 'Configured' : 'Not Set'; ?>
+                                    </span>
+                                </div>
+                                <form method="POST" action="index.php?controller=email&action=save" class="shadcn-card-body space-y-4">
+                                    <input type="hidden" name="form_action" value="save_smtp">
+                                    <input type="hidden" name="smtp_id" value="<?php echo (int)($activeSmtp['id'] ?? 0); ?>">
+
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                        <div>
+                                            <label class="shadcn-label">Profile Name</label>
+                                            <input type="text" name="config_name" class="shadcn-input" value="<?php echo htmlspecialchars((string)($activeSmtp['config_name'] ?? 'Primary Store SMTP')); ?>">
+                                        </div>
+                                        <div>
+                                            <label class="shadcn-label">SMTP Host</label>
+                                            <input type="text" name="smtp_host" class="shadcn-input font-mono text-xs" value="<?php echo htmlspecialchars((string)($activeSmtp['smtp_host'] ?? 'smtp.gmail.com')); ?>" required>
+                                        </div>
+                                        <div>
+                                            <label class="shadcn-label">SMTP Port (587 TLS / 465 SSL)</label>
+                                            <input type="number" name="smtp_port" class="shadcn-input font-mono text-xs" value="<?php echo (int)($activeSmtp['smtp_port'] ?? 587); ?>" required>
+                                        </div>
+                                        <div>
+                                            <label class="shadcn-label">SMTP Username</label>
+                                            <input type="text" name="smtp_user" class="shadcn-input font-mono text-xs" value="<?php echo htmlspecialchars((string)($activeSmtp['smtp_user'] ?? '')); ?>" required>
+                                        </div>
+                                        <div>
+                                            <label class="shadcn-label">SMTP Password / App Password</label>
+                                            <input type="password" name="smtp_pass" class="shadcn-input font-mono text-xs" value="<?php echo htmlspecialchars((string)($activeSmtp['smtp_pass'] ?? '')); ?>">
+                                        </div>
+                                        <div>
+                                            <label class="shadcn-label">From Email</label>
+                                            <input type="email" name="from_email" class="shadcn-input" value="<?php echo htmlspecialchars((string)($activeSmtp['from_email'] ?? 'orders@srishringarr.com')); ?>">
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <label class="shadcn-label">From Display Name</label>
+                                        <input type="text" name="from_name" class="shadcn-input" value="<?php echo htmlspecialchars((string)($activeSmtp['from_name'] ?? 'Sri Shringarr Fashion Studio')); ?>">
+                                    </div>
+                                    <button type="submit" class="shadcn-btn shadcn-btn-primary">Save &amp; Activate SMTP</button>
+                                </form>
+                            </div>
+
+                            <!-- Right 5 Cols: Notification Toggles & Test Sender -->
+                            <div class="lg:col-span-5 space-y-5">
+                                <div class="shadcn-card">
+                                    <div class="shadcn-card-header">
+                                        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-900">Automated Email Alerts &amp; BCC</h2>
+                                    </div>
+                                    <form method="POST" action="index.php?controller=email&action=save" class="shadcn-card-body space-y-3">
+                                        <input type="hidden" name="form_action" value="save_prefs">
+                                        <label class="flex items-center justify-between p-3 rounded border border-slate-200 bg-slate-50 cursor-pointer">
+                                            <span class="text-xs font-medium text-slate-800">Send Order Confirmation &amp; Status Emails</span>
+                                            <input type="checkbox" name="enable_order_emails" <?php echo ($settings['enable_order_emails'] ?? '1') === '1' ? 'checked' : ''; ?>>
+                                        </label>
+                                        <label class="flex items-center justify-between p-3 rounded border border-slate-200 bg-slate-50 cursor-pointer">
+                                            <span class="text-xs font-medium text-slate-800">Send Welcome Emails on Registration</span>
+                                            <input type="checkbox" name="enable_welcome_emails" <?php echo ($settings['enable_welcome_emails'] ?? '1') === '1' ? 'checked' : ''; ?>>
+                                        </label>
+                                        <div>
+                                            <label class="shadcn-label">Admin BCC Copy Emails (comma-separated)</label>
+                                            <input type="text" name="settings[admin_cc_emails]" class="shadcn-input" value="<?php echo htmlspecialchars((string)($settings['admin_cc_emails'] ?? 'rajanipodar@gmail.com')); ?>">
+                                        </div>
+                                        <button type="submit" class="shadcn-btn shadcn-btn-primary">Save Alert Preferences</button>
+                                    </form>
+                                </div>
+
+                                <div class="shadcn-card">
+                                    <div class="shadcn-card-header">
+                                        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-900">Send Test Email</h2>
+                                    </div>
+                                    <form method="POST" action="index.php?controller=email&action=save" class="shadcn-card-body flex items-end gap-2">
+                                        <input type="hidden" name="form_action" value="test_email">
+                                        <div class="flex-1">
+                                            <label class="shadcn-label">Recipient Email</label>
+                                            <input type="email" name="test_to" required class="shadcn-input" placeholder="you@example.com">
+                                        </div>
+                                        <button type="submit" class="shadcn-btn shadcn-btn-primary">Send Test</button>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+
+                    <?php else: ?>
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                            <!-- Template Switcher List -->
+                            <div class="lg:col-span-4 shadcn-card">
+                                <div class="shadcn-card-header">
+                                    <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-900">Email Templates</h2>
+                                </div>
+                                <div class="p-3 space-y-1.5">
+                                    <?php foreach ($templates as $tk => $tv): ?>
+                                        <a href="index.php?controller=email&tab=templates&tpl=<?php echo urlencode($tk); ?>"
+                                           class="block p-3 rounded-md border text-xs <?php echo $tk === $selectedTpl ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'; ?>">
+                                            <div class="flex items-center justify-between gap-2 font-semibold">
+                                                <span><?php echo htmlspecialchars($tv['name']); ?></span>
+                                                <span class="text-[10px] opacity-75"><?php echo !empty($tv['is_enabled']) ? 'ON' : 'OFF'; ?></span>
+                                            </div>
+                                            <div class="text-[11px] opacity-75 mt-0.5"><?php echo htmlspecialchars($tv['description']); ?></div>
+                                        </a>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+
+                            <!-- Template Editor & Live Preview -->
+                            <div class="lg:col-span-8 space-y-5">
+                                <?php if (!empty($activeTpl)): ?>
+                                    <div class="shadcn-card">
+                                        <div class="shadcn-card-header">
+                                            <div>
+                                                <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-900">Editing: <?php echo htmlspecialchars($activeTpl['name']); ?></h2>
+                                                <p class="text-[11px] text-slate-500">Available variables: <code>{ORDER_NUMBER}</code>, <code>{CUSTOMER_NAME}</code>, <code>{TRACKING_ID}</code>, <code>{STATUS}</code></p>
+                                            </div>
+                                        </div>
+                                        <form method="POST" action="index.php?controller=email&action=save" class="shadcn-card-body space-y-3.5">
+                                            <input type="hidden" name="form_action" value="save_template">
+                                            <input type="hidden" name="template_key" value="<?php echo htmlspecialchars($selectedTpl); ?>">
+
+                                            <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-800">
+                                                <input type="checkbox" name="is_enabled" <?php echo !empty($activeTpl['is_enabled']) ? 'checked' : ''; ?>>
+                                                <span>Enable this email notification</span>
+                                            </label>
+                                            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                                <div>
+                                                    <label class="shadcn-label">Email Subject</label>
+                                                    <input type="text" name="subject" class="shadcn-input" value="<?php echo htmlspecialchars((string)$activeTpl['subject']); ?>">
+                                                </div>
+                                                <div>
+                                                    <label class="shadcn-label">Header Badge Text</label>
+                                                    <input type="text" name="badge_text" class="shadcn-input" value="<?php echo htmlspecialchars((string)$activeTpl['badge_text']); ?>">
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <label class="shadcn-label">Headline</label>
+                                                <input type="text" name="headline" class="shadcn-input" value="<?php echo htmlspecialchars((string)$activeTpl['headline']); ?>">
+                                            </div>
+                                            <div>
+                                                <label class="shadcn-label">Message Body HTML</label>
+                                                <textarea name="subheading" rows="3" class="shadcn-textarea"><?php echo htmlspecialchars((string)$activeTpl['subheading']); ?></textarea>
+                                            </div>
+                                            <div>
+                                                <label class="shadcn-label">Footer Note</label>
+                                                <textarea name="footer_note" rows="2" class="shadcn-textarea"><?php echo htmlspecialchars((string)$activeTpl['footer_note']); ?></textarea>
+                                            </div>
+                                            <div class="flex items-center gap-2">
+                                                <button type="submit" class="shadcn-btn shadcn-btn-primary">Save Template</button>
+                                                <button type="submit" name="reset_default" value="1" class="shadcn-btn" onclick="return confirm('Reset template to default?');">Reset Default</button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+
                 </div>
-                <?php endif; ?>
-
-                <form action="index.php?controller=email&action=save" method="POST" class="max-w-4xl space-y-8">
-                    
-                    <!-- SMTP Settings -->
-                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                        <div class="p-6 border-b border-gray-50 bg-gray-50/30 flex items-center gap-3">
-                            <div class="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center text-primary">
-                                <i class="fas fa-server"></i>
-                            </div>
-                            <div>
-                                <h3 class="font-bold text-gray-800">SMTP Configuration</h3>
-                                <p class="text-xs text-gray-500">Configure your outgoing email server</p>
-                            </div>
-                        </div>
-                        <div class="p-8 grid grid-cols-1 md:grid-cols-2 gap-8">
-                            <div class="space-y-2">
-                                <label class="text-xs font-bold text-gray-400 uppercase tracking-widest">SMTP Host</label>
-                                <input type="text" name="settings[smtp_host]" value="<?php echo $settings['smtp_host'] ?? ''; ?>" placeholder="smtp.gmail.com" class="w-full bg-gray-50 border-gray-100 rounded-xl px-4 py-3 focus:bg-white focus:ring-primary transition-all">
-                            </div>
-                            <div class="space-y-2">
-                                <label class="text-xs font-bold text-gray-400 uppercase tracking-widest">SMTP Port</label>
-                                <input type="text" name="settings[smtp_port]" value="<?php echo $settings['smtp_port'] ?? '587'; ?>" placeholder="587" class="w-full bg-gray-50 border-gray-100 rounded-xl px-4 py-3 focus:bg-white focus:ring-primary transition-all">
-                            </div>
-                            <div class="space-y-2">
-                                <label class="text-xs font-bold text-gray-400 uppercase tracking-widest">SMTP Username</label>
-                                <input type="text" name="settings[smtp_user]" value="<?php echo $settings['smtp_user'] ?? ''; ?>" placeholder="your-email@gmail.com" class="w-full bg-gray-50 border-gray-100 rounded-xl px-4 py-3 focus:bg-white focus:ring-primary transition-all">
-                            </div>
-                            <div class="space-y-2">
-                                <label class="text-xs font-bold text-gray-400 uppercase tracking-widest">SMTP Password</label>
-                                <input type="password" name="settings[smtp_pass]" value="<?php echo $settings['smtp_pass'] ?? ''; ?>" placeholder="••••••••" class="w-full bg-gray-50 border-gray-100 rounded-xl px-4 py-3 focus:bg-white focus:ring-primary transition-all">
-                            </div>
-                            <div class="space-y-2">
-                                <label class="text-xs font-bold text-gray-400 uppercase tracking-widest">Encryption</label>
-                                <select name="settings[smtp_enc]" class="w-full bg-gray-50 border-gray-100 rounded-xl px-4 py-3 focus:bg-white focus:ring-primary transition-all">
-                                    <option value="tls" <?php echo ($settings['smtp_enc'] ?? '') === 'tls' ? 'selected' : ''; ?>>TLS</option>
-                                    <option value="ssl" <?php echo ($settings['smtp_enc'] ?? '') === 'ssl' ? 'selected' : ''; ?>>SSL</option>
-                                    <option value="none" <?php echo ($settings['smtp_enc'] ?? '') === 'none' ? 'selected' : ''; ?>>None</option>
-                                </select>
-                            </div>
-                            <div class="space-y-2">
-                                <label class="text-xs font-bold text-gray-400 uppercase tracking-widest">From Name</label>
-                                <input type="text" name="settings[from_name]" value="<?php echo $settings['from_name'] ?? 'Srishringarr'; ?>" placeholder="Srishringarr Boutique" class="w-full bg-gray-50 border-gray-100 rounded-xl px-4 py-3 focus:bg-white focus:ring-primary transition-all">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Email Hooks -->
-                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                        <div class="p-6 border-b border-gray-50 bg-gray-50/30 flex items-center gap-3">
-                            <div class="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center text-primary">
-                                <i class="fas fa-hook"></i>
-                            </div>
-                            <div>
-                                <h3 class="font-bold text-gray-800">Email Hooks & Triggers</h3>
-                                <p class="text-xs text-gray-500">Configure which events trigger automated emails</p>
-                            </div>
-                        </div>
-                        <div class="p-8 space-y-8">
-                            <!-- Admin Login Alert Notification -->
-                            <div class="flex items-start justify-between gap-8 p-6 bg-gray-50 rounded-2xl">
-                                <div class="space-y-1 flex-1">
-                                    <h4 class="font-bold text-gray-800">Admin Login Security Alert</h4>
-                                    <p class="text-xs text-gray-500">Sends an email notification with IP &amp; device info whenever an admin logs in. Separate multiple emails with commas.</p>
-                                    <div class="mt-4">
-                                        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Alert Recipient Email(s)</label>
-                                        <input type="text" name="settings[admin_login_alert_email]" value="<?php echo htmlspecialchars($settings['admin_login_alert_email'] ?? ''); ?>" placeholder="admin@srishringarr.com, owner@gmail.com" class="w-full mt-1 bg-white border-gray-100 rounded-lg px-3 py-2 text-sm focus:ring-primary">
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- New Order Hook -->
-                            <div class="flex items-start justify-between gap-8 p-6 bg-gray-50 rounded-2xl">
-                                <div class="space-y-1">
-                                    <h4 class="font-bold text-gray-800">New Order Confirmation</h4>
-                                    <p class="text-xs text-gray-500">Sends an email to the customer when they place a new order successfully.</p>
-                                    <div class="mt-4">
-                                        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Email Subject</label>
-                                        <input type="text" name="settings[hook_new_order_subject]" value="<?php echo $settings['hook_new_order_subject'] ?? 'Your Order #{order_id} has been received!'; ?>" class="w-full mt-1 bg-white border-gray-100 rounded-lg px-3 py-2 text-sm focus:ring-primary">
-                                    </div>
-                                </div>
-                                <div class="flex flex-col items-end gap-4">
-                                    <label class="relative inline-flex items-center cursor-pointer">
-                                        <input type="checkbox" name="settings[hook_new_order_enabled]" value="1" class="sr-only peer" <?php echo ($settings['hook_new_order_enabled'] ?? '') === '1' ? 'checked' : ''; ?>>
-                                        <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                                    </label>
-                                    <button type="button" class="text-[10px] font-bold text-primary uppercase tracking-widest hover:underline">Edit Template</button>
-                                </div>
-                            </div>
-
-                            <!-- Rental Return Reminder Hook -->
-                            <div class="flex items-start justify-between gap-8 p-6 bg-gray-50 rounded-2xl">
-                                <div class="space-y-1">
-                                    <h4 class="font-bold text-gray-800">Rental Return Reminder</h4>
-                                    <p class="text-xs text-gray-500">Sends a reminder 24 hours before the rental period ends.</p>
-                                    <div class="mt-4">
-                                        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Email Subject</label>
-                                        <input type="text" name="settings[hook_rental_return_subject]" value="<?php echo $settings['hook_rental_return_subject'] ?? 'Reminder: Your rental return for #{order_id} is tomorrow'; ?>" class="w-full mt-1 bg-white border-gray-100 rounded-lg px-3 py-2 text-sm focus:ring-primary">
-                                    </div>
-                                </div>
-                                <div class="flex flex-col items-end gap-4">
-                                    <label class="relative inline-flex items-center cursor-pointer">
-                                        <input type="checkbox" name="settings[hook_rental_return_enabled]" value="1" class="sr-only peer" <?php echo ($settings['hook_rental_return_enabled'] ?? '') === '1' ? 'checked' : ''; ?>>
-                                        <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                                    </label>
-                                    <button type="button" class="text-[10px] font-bold text-primary uppercase tracking-widest hover:underline">Edit Template</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="flex justify-end pt-4">
-                        <button type="submit" class="px-12 py-4 bg-primary text-white rounded-2xl font-bold uppercase tracking-widest text-sm shadow-xl shadow-primary/20 hover:bg-stone-900 transition-all">
-                            Save All Configurations
-                        </button>
-                    </div>
-
-                </form>
-
             </main>
         </div>
     </div>
-
-    <?php include 'Views/partials/scripts.php'; ?>
 </body>
 </html>

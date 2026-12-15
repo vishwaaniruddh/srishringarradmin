@@ -292,6 +292,14 @@
                             <p style="font-size: 13px; color: #71717a; margin: 4px 0 0 0;">
                                 Real-time storefront visitor activity, trending products, user journeys, and funnel conversions.
                             </p>
+                            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:10px;">
+                                <a href="index.php?controller=analytics&action=index" class="shadcn-btn shadcn-btn-primary" style="height:28px;font-size:12px;">Overview</a>
+                                <a href="index.php?controller=analytics&action=products" class="shadcn-btn shadcn-btn-outline" style="height:28px;font-size:12px;">Product Analytics</a>
+                                <a href="index.php?controller=analytics&action=categories" class="shadcn-btn shadcn-btn-outline" style="height:28px;font-size:12px;">Category Analytics</a>
+                                <a href="index.php?controller=analytics&action=pages" class="shadcn-btn shadcn-btn-outline" style="height:28px;font-size:12px;">Pages &amp; Search</a>
+                                <a href="index.php?controller=analytics&action=campaigns" class="shadcn-btn shadcn-btn-outline" style="height:28px;font-size:12px;">Campaigns &amp; UTM</a>
+                                <a href="index.php?controller=analytics&action=checkoutVisitors" class="shadcn-btn shadcn-btn-outline" style="height:28px;font-size:12px;">Checkout Visitors</a>
+                            </div>
                         </div>
                     </div>
 

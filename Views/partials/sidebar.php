@@ -11,17 +11,23 @@ $isDashboard = ($currentController === 'dashboard' && ($currentScript === 'index
 $isAnalytics = ($currentController === 'analytics' || $currentController === 'reports');
 
 $isProductsActive = in_array($currentController, ['product', 'sync', 'category']) || $currentScript === 'import_archive.php';
+$isCollectionsActive = in_array($currentController, ['collections', 'pdf_maker', 'pdfmaker'], true);
 $isWooActive = ($currentController === 'wooproduct');
 $isPhotoDownloaderActive = ($currentController === 'photodownloader');
 
 $isOrdersActive = ($currentController === 'orders');
-$isDiscountsActive = in_array($currentController, ['discount', 'coupon']);
+$isCheckoutVisitors = ($currentController === 'analytics' && $currentAction === 'checkoutvisitors');
+if ($isCheckoutVisitors) $isAnalytics = false;
+
+$isDiscountsActive = in_array($currentController, ['discount', 'coupon'], true) || ($currentController === 'commerce' && in_array($currentAction, ['shipping', 'payment', 'offers', 'index'], true));
 
 $isAiActive = in_array($currentController, ['aianalytics', 'aimodels', 'allinonewriter', 'video_generator', 'videogenerator', 'seo_agent', 'seoagent']) || 
               ($currentController === 'product' && in_array($currentAction, ['bulkaiwriter', 'desccorrector']));
 
-$isMarketingActive = in_array($currentController, ['newsletter', 'blogs', 'blog'], true);
-$isSystemActive = in_array($currentController, ['setting', 'settings', 'user', 'email']) || ($currentController === 'chatbot' && $currentAction === 'settings');
+$isMarketingActive = in_array($currentController, ['newsletter', 'blogs', 'blog', 'email'], true);
+$isSystemActive = in_array($currentController, ['setting', 'settings', 'user', 'email', 'system'], true)
+    || ($currentController === 'chatbot' && $currentAction === 'settings')
+    || ($currentController === 'commerce' && $currentAction === 'storefront');
 
 $admin_name = $_SESSION['admin_username'] ?? 'Admin';
 $admin_role_label = \Core\Permissions::getRoleLabel($_SESSION['admin_role'] ?? 'administrator');
@@ -449,11 +455,29 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                 </a>
             </li>
 
-            <li class="menu-item <?php echo $isAnalytics ? 'active' : ''; ?>">
-                <a href="index.php?controller=analytics">
+            <li class="menu-item has-submenu <?php echo $isAnalytics ? 'open active-parent' : ''; ?>">
+                <a href="javascript:void(0);" class="submenu-toggle">
                     <i class="fa-solid fa-chart-line item-icon"></i>
                     <span class="item-text">Analytics &amp; Reports</span>
+                    <i class="fa-solid fa-chevron-right submenu-arrow"></i>
                 </a>
+                <ul class="submenu">
+                    <li class="<?php echo ($currentController === 'analytics' && $currentAction === 'index') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=analytics&action=index"><i class="fa-solid fa-gauge-high"></i> Traffic Overview</a>
+                    </li>
+                    <li class="<?php echo ($currentController === 'analytics' && $currentAction === 'products') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=analytics&action=products"><i class="fa-solid fa-chart-bar"></i> Product Analytics</a>
+                    </li>
+                    <li class="<?php echo ($currentController === 'analytics' && $currentAction === 'categories') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=analytics&action=categories"><i class="fa-solid fa-layer-group"></i> Category Analytics</a>
+                    </li>
+                    <li class="<?php echo ($currentController === 'analytics' && $currentAction === 'pages') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=analytics&action=pages"><i class="fa-solid fa-globe"></i> Pages &amp; Search</a>
+                    </li>
+                    <li class="<?php echo ($currentController === 'analytics' && $currentAction === 'campaigns') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=analytics&action=campaigns"><i class="fa-solid fa-bullhorn"></i> Campaigns &amp; UTM</a>
+                    </li>
+                </ul>
             </li>
 
             <!-- ==================== CATALOG & INVENTORY ==================== -->
@@ -517,6 +541,36 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                             <i class="fa-solid fa-file-export"></i> Product Export
                         </a>
                     </li>
+                    <li class="<?php echo ($currentController === 'product' && $currentAction === 'skulookup') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=product&action=skuLookup">
+                            <i class="fa-solid fa-magnifying-glass"></i> Quick SKU Lookup
+                        </a>
+                    </li>
+                    <li>
+                        <a href="index.php?controller=product&action=merchantFeed">
+                            <i class="fa-solid fa-table-list"></i> Merchant Excel Feed
+                        </a>
+                    </li>
+                </ul>
+            </li>
+
+            <!-- Lookbooks & PDF Catalog Maker -->
+            <li class="menu-item has-submenu <?php echo $isCollectionsActive ? 'open active-parent' : ''; ?>">
+                <a href="javascript:void(0);" class="submenu-toggle">
+                    <i class="fa-solid fa-camera-retro item-icon"></i>
+                    <span class="item-text">Lookbooks &amp; PDF</span>
+                    <i class="fa-solid fa-chevron-right submenu-arrow"></i>
+                </a>
+                <ul class="submenu">
+                    <li class="<?php echo ($currentController === 'collections' && $currentAction === 'index') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=collections"><i class="fa-solid fa-vest"></i> Outfit Lookbooks</a>
+                    </li>
+                    <li class="<?php echo ($currentController === 'collections' && $currentAction === 'aisorter') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=collections&action=aiSorter"><i class="fa-solid fa-wand-magic-sparkles"></i> AI Outfit Sorter</a>
+                    </li>
+                    <li class="<?php echo in_array($currentController, ['pdf_maker', 'pdfmaker']) ? 'active' : ''; ?>">
+                        <a href="index.php?controller=pdf_maker"><i class="fa-solid fa-file-pdf"></i> PDF Catalog Maker</a>
+                    </li>
                 </ul>
             </li>
 
@@ -546,11 +600,18 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                 </a>
             </li>
 
-            <!-- Discounts & Coupons Submenu (Collapsible) -->
+            <li class="menu-item <?php echo $isCheckoutVisitors ? 'active' : ''; ?>">
+                <a href="index.php?controller=analytics&action=checkoutVisitors">
+                    <i class="fa-solid fa-cart-shopping item-icon"></i>
+                    <span class="item-text">Checkout Visitors</span>
+                </a>
+            </li>
+
+            <!-- Store Discounts & Rules Submenu (Collapsible) -->
             <li class="menu-item has-submenu <?php echo $isDiscountsActive ? 'open active-parent' : ''; ?>">
                 <a href="javascript:void(0);" class="submenu-toggle">
                     <i class="fa-solid fa-tags item-icon"></i>
-                    <span class="item-text">Store Discounts</span>
+                    <span class="item-text">Store Rules &amp; Offers</span>
                     <i class="fa-solid fa-chevron-right submenu-arrow"></i>
                 </a>
                 <ul class="submenu">
@@ -562,6 +623,21 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                     <li class="<?php echo ($currentController === 'coupon') ? 'active' : ''; ?>">
                         <a href="index.php?controller=coupon&action=index">
                             <i class="fa-solid fa-ticket"></i> Coupons
+                        </a>
+                    </li>
+                    <li class="<?php echo ($currentController === 'commerce' && $currentAction === 'shipping') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=commerce&action=shipping">
+                            <i class="fa-solid fa-truck-fast"></i> Shipping Rules
+                        </a>
+                    </li>
+                    <li class="<?php echo ($currentController === 'commerce' && $currentAction === 'payment') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=commerce&action=payment">
+                            <i class="fa-solid fa-credit-card"></i> Payment Gateway
+                        </a>
+                    </li>
+                    <li class="<?php echo ($currentController === 'commerce' && $currentAction === 'offers') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=commerce&action=offers">
+                            <i class="fa-solid fa-window-restore"></i> Offer Popups
                         </a>
                     </li>
                 </ul>
@@ -628,6 +704,13 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                 </a>
             </li>
 
+            <li class="menu-item <?php echo ($currentController === 'email' && ($_GET['tab'] ?? '') === 'templates') ? 'active' : ''; ?>">
+                <a href="index.php?controller=email&tab=templates">
+                    <i class="fa-solid fa-file-signature item-icon"></i>
+                    <span class="item-text">Email Templates</span>
+                </a>
+            </li>
+
             <!-- ==================== SYSTEM & SETTINGS ==================== -->
             <li class="menu-section-label">Settings</li>
 
@@ -646,9 +729,14 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                     </li>
                     <?php endif; ?>
                     <?php if (\Core\Auth::hasPermission('manage_settings')): ?>
+                    <li class="<?php echo ($currentController === 'commerce' && $currentAction === 'storefront') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=commerce&action=storefront">
+                            <i class="fa-brands fa-whatsapp"></i> WhatsApp &amp; Storefront
+                        </a>
+                    </li>
                     <li class="<?php echo ($currentController === 'email') ? 'active' : ''; ?>">
-                        <a href="index.php?controller=email">
-                            <i class="fa-solid fa-envelope-circle-check"></i> Email &amp; Alerts
+                        <a href="index.php?controller=email&tab=smtp">
+                            <i class="fa-solid fa-envelope-circle-check"></i> Email &amp; SMTP
                         </a>
                     </li>
                     <li class="<?php echo (in_array($currentController, ['setting', 'settings']) && in_array($currentAction, ['aiwriter', 'index', ''])) ? 'active' : ''; ?>">
@@ -658,7 +746,17 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                     </li>
                     <li class="<?php echo ($currentController === 'chatbot' && $currentAction === 'settings') ? 'active' : ''; ?>">
                         <a href="index.php?controller=chatbot&action=settings">
-                            <i class="fa-solid fa-robot"></i> Chatbot Settings
+                            <i class="fa-solid fa-robot"></i> Chatbot &amp; Q&amp;A
+                        </a>
+                    </li>
+                    <li class="<?php echo ($currentController === 'system' && $currentAction === 'masters') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=system&action=masters">
+                            <i class="fa-solid fa-layer-group"></i> Location &amp; Masters
+                        </a>
+                    </li>
+                    <li class="<?php echo ($currentController === 'system' && $currentAction === 'cache') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=system&action=cache">
+                            <i class="fa-solid fa-bolt"></i> Cache Manager
                         </a>
                     </li>
                     <?php endif; ?>

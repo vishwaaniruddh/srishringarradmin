@@ -1,192 +1,220 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <title>Order #<?php echo $order['id'] + 5000; ?> Details - Srishringarr</title>
-    <?php include 'Views/partials/head.php'; ?>
+    <title>Order #SR-<?php echo (int)$order['id'] + 5000; ?> Details - Srishringarr</title>
+    <?php include __DIR__ . '/../partials/head.php'; ?>
+    <?php include __DIR__ . '/../partials/shadcn_styles.php'; ?>
 </head>
-<body class="bg-gray-50 font-sans text-gray-900">
+<body class="bg-slate-50 font-sans text-slate-900">
+    <?php $oid = (int)$order['id']; ?>
+    <div class="flex min-h-screen">
+        <?php include __DIR__ . '/../partials/sidebar.php'; ?>
 
-    <div class="flex min-h-screen overflow-hidden">
-        <!-- Sidebar -->
-        <?php include 'Views/partials/sidebar.php'; ?>
-
-        <!-- Main Content -->
         <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
-            <!-- Top Header -->
-            <?php 
-            $pageTitle = "Order Details #".($order['id'] + 5000);
-            include 'Views/partials/topbar.php'; 
-            ?>
+            <?php $pageTitle = 'Order #SR-' . ($oid + 5000); include __DIR__ . '/../partials/topbar.php'; ?>
 
-            <!-- Content -->
-            <main class="flex-1 overflow-y-auto p-8 bg-gray-50/50">
-                <!-- Back Link -->
-                <div class="mb-8">
-                    <a href="index.php?controller=orders" class="text-sm font-bold text-gray-400 hover:text-primary transition-all flex items-center gap-2 group">
-                        <i class="fas fa-arrow-left group-hover:-translate-x-1 transition-transform"></i>
-                        Back to Orders
-                    </a>
-                </div>
+            <main class="flex-1 overflow-y-auto p-6 lg:p-7">
+                <div class="page-container">
 
-                <div class="grid grid-cols-1 xl:grid-cols-3 gap-8">
-                    <!-- Left: Order Info & Items -->
-                    <div class="xl:col-span-2 space-y-8">
-                        <!-- Order Status & Summary -->
-                        <div class="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between">
-                            <div class="flex items-center gap-6">
-                                <div class="w-16 h-16 bg-primary/10 rounded-2xl flex items-center justify-center text-primary text-2xl">
-                                    <i class="fas fa-shopping-bag"></i>
-                                </div>
-                                <div>
-                                    <div class="flex items-center gap-3 mb-1">
-                                        <h2 class="text-2xl font-bold text-gray-800">Order #<?php echo $order['id'] + 5000; ?></h2>
-                                        <span class="px-3 py-1 bg-green-50 text-green-600 text-[10px] font-bold uppercase tracking-widest rounded-full">
-                                            <?php echo $order['status'] ?: 'Paid'; ?>
-                                        </span>
-                                    </div>
-                                    <p class="text-sm text-gray-500">Placed on <?php echo date('d M, Y \a\t h:i A', strtotime($order['created_at'])); ?></p>
-                                </div>
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+                        <div>
+                            <a href="index.php?controller=orders" class="text-xs text-slate-500 hover:text-slate-900 inline-flex items-center gap-1 mb-1">
+                                <i class="fa-solid fa-arrow-left"></i> Back to Orders
+                            </a>
+                            <div class="flex items-center gap-2.5 flex-wrap">
+                                <h1 class="text-xl font-semibold text-slate-900">Order #SR-<?php echo $oid + 5000; ?></h1>
+                                <span class="shadcn-badge">
+                                    <span class="status-dot status-dot-ok"></span>
+                                    <?php echo htmlspecialchars(ucfirst((string)($order['status'] ?: 'Pending'))); ?>
+                                </span>
                             </div>
-                            <div class="flex gap-3">
-                                <button class="px-4 py-2 bg-gray-100 text-gray-600 rounded-xl font-bold text-xs uppercase tracking-widest hover:bg-gray-200 transition-all">Print Invoice</button>
-                                <button class="px-4 py-2 bg-primary text-white rounded-xl font-bold text-xs uppercase tracking-widest hover:shadow-lg shadow-primary/20 transition-all">Ship Order</button>
-                            </div>
+                            <p class="text-xs text-slate-500 mt-0.5">Placed on <?php echo date('d M Y, h:i A', strtotime((string)$order['created_at'])); ?></p>
                         </div>
 
-                        <!-- Items Table -->
-                        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                            <div class="p-6 border-b border-gray-50 bg-gray-50/30">
-                                <h3 class="font-bold text-gray-800">Order Items (<?php echo count($details); ?>)</h3>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <form method="POST" action="index.php?controller=orders&action=view&id=<?php echo $oid; ?>" class="inline">
+                                <input type="hidden" name="post_action" value="resend_email">
+                                <button type="submit" class="shadcn-btn">
+                                    <i class="fa-solid fa-envelope text-slate-400"></i> Resend Order Email
+                                </button>
+                            </form>
+                            <a href="index.php?controller=orders&action=invoice&id=<?php echo $oid; ?>" target="_blank" class="shadcn-btn shadcn-btn-primary">
+                                <i class="fa-solid fa-file-pdf"></i> Print / Save Invoice PDF
+                            </a>
+                        </div>
+                    </div>
+
+                    <?php if (!empty($flashMsg)): ?>
+                        <div class="shadcn-card border-slate-300 mb-4">
+                            <div class="shadcn-card-body py-3 text-xs flex items-center gap-2">
+                                <span class="status-dot <?php echo ($flashType ?? '') === 'error' ? 'status-dot-warn' : 'status-dot-ok'; ?>"></span>
+                                <span><?php echo htmlspecialchars($flashMsg); ?></span>
                             </div>
-                            <div class="overflow-x-auto">
-                                <table class="w-full text-left">
-                                    <thead>
-                                        <tr class="bg-gray-50/20">
-                                            <th class="px-6 py-4 text-xs uppercase font-bold text-gray-400">Piece Details</th>
-                                            <th class="px-6 py-4 text-xs uppercase font-bold text-gray-400">Booking Info</th>
-                                            <th class="px-6 py-4 text-xs uppercase font-bold text-gray-400 text-center">Qty</th>
-                                            <th class="px-6 py-4 text-xs uppercase font-bold text-gray-400 text-right">Price</th>
-                                            <th class="px-6 py-4 text-xs uppercase font-bold text-gray-400 text-right">Total</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody class="divide-y divide-gray-50">
-                                        <?php foreach ($details as $item): ?>
-                                        <tr class="hover:bg-gray-50/30 transition-colors">
-                                            <td class="px-6 py-4">
-                                                <div class="flex items-center gap-4">
-                                                    <div class="w-12 h-16 bg-gray-100 rounded-lg overflow-hidden border border-gray-100">
-                                                        <?php 
-                                                        $imgPath = !empty($item['img_name']) ? "https://srishringarr.com/yn/uploads" . $item['img_name'] : 'https://srishringarr.com/static/images/default.jpg';
-                                                        ?>
-                                                        <img src="<?php echo $imgPath; ?>" class="w-full h-full object-cover" onerror="this.src='https://placehold.co/100x150?text=Piece'">
-                                                    </div>
+                        </div>
+                    <?php endif; ?>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                        <!-- Left 8 Cols -->
+                        <div class="lg:col-span-8 space-y-5">
+                            <div class="shadcn-card">
+                                <div class="shadcn-card-header">
+                                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-900">Order Items (<?php echo count($details); ?>)</span>
+                                </div>
+                                <div class="overflow-x-auto">
+                                    <table class="shadcn-table">
+                                        <thead>
+                                            <tr>
+                                                <th style="width:6%;">#</th>
+                                                <th style="width:46%;">Product</th>
+                                                <th style="width:14%;">Type / Dates</th>
+                                                <th style="width:8%; text-align:center;">Qty</th>
+                                                <th style="width:13%; text-align:right;">Rate</th>
+                                                <th style="width:13%; text-align:right;">Total</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($details as $idx => $item): ?>
+                                                <tr>
+                                                    <td class="font-mono text-xs text-slate-500"><?php echo $idx + 1; ?></td>
+                                                    <td>
+                                                        <div class="flex items-center gap-3">
+                                                            <?php if (!empty($item['img_name'])): ?>
+                                                                <img src="https://srishringarr.com/yn/uploads/<?php echo htmlspecialchars(ltrim((string)$item['img_name'], '/')); ?>" class="w-11 h-11 rounded object-cover border border-slate-200 flex-shrink-0" alt="">
+                                                            <?php endif; ?>
+                                                            <div>
+                                                                <div class="font-semibold text-slate-900"><?php echo htmlspecialchars((string)$item['product_name']); ?></div>
+                                                                <div class="text-[11px] font-mono text-slate-500"><?php echo htmlspecialchars((string)($item['sku'] ?: $item['product_type'])); ?></div>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                    <td class="text-xs">
+                                                        <span class="shadcn-badge uppercase"><?php echo htmlspecialchars((string)($item['booking_type'] ?: 'buy')); ?></span>
+                                                        <?php if (!empty($item['start_date'])): ?>
+                                                            <div class="text-[11px] text-slate-500 mt-1 font-mono"><?php echo htmlspecialchars($item['start_date']); ?> (<?php echo (int)$item['days']; ?>d)</div>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td class="text-center font-mono"><?php echo (int)$item['qty']; ?></td>
+                                                    <td class="text-right font-mono">&#8377;<?php echo number_format((float)$item['price']); ?></td>
+                                                    <td class="text-right font-mono font-semibold">&#8377;<?php echo number_format((float)$item['total']); ?></td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div class="p-4 bg-slate-50 border-t border-slate-200 flex justify-end">
+                                    <div class="w-full max-w-xs space-y-1.5 text-xs">
+                                        <?php if ((float)($order['shipping_charge'] ?? 0) > 0): ?>
+                                            <div class="flex justify-between"><span class="text-slate-500">Shipping:</span><span class="font-mono">&#8377;<?php echo number_format((float)$order['shipping_charge']); ?></span></div>
+                                        <?php endif; ?>
+                                        <?php if ((float)($order['deposit_amount'] ?? 0) > 0): ?>
+                                            <div class="flex justify-between"><span class="text-slate-500">Refundable Deposit:</span><span class="font-mono">&#8377;<?php echo number_format((float)$order['deposit_amount']); ?></span></div>
+                                        <?php endif; ?>
+                                        <?php if ((float)($order['discount_amount'] ?? 0) > 0): ?>
+                                            <div class="flex justify-between"><span class="text-slate-500">Discount (<?php echo htmlspecialchars((string)$order['coupon_code']); ?>):</span><span class="font-mono">-&#8377;<?php echo number_format((float)$order['discount_amount']); ?></span></div>
+                                        <?php endif; ?>
+                                        <div class="flex justify-between pt-2 border-t border-slate-200 text-sm font-semibold text-slate-900">
+                                            <span>Total Paid:</span><span class="font-mono">&#8377;<?php echo number_format((float)$order['total_amount']); ?></span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Status & Tracking History -->
+                            <div class="shadcn-card">
+                                <div class="shadcn-card-header">
+                                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-900">Tracking &amp; Status History</span>
+                                </div>
+                                <div class="shadcn-card-body">
+                                    <?php if (empty($history)): ?>
+                                        <p class="text-xs text-slate-400">No status updates logged yet. Use the Update Status form on the right to record tracking details.</p>
+                                    <?php else: ?>
+                                        <div class="space-y-3">
+                                            <?php foreach ($history as $h): ?>
+                                                <div class="p-3 rounded border border-slate-200 bg-slate-50 text-xs flex justify-between gap-3 flex-wrap">
                                                     <div>
-                                                        <p class="text-sm font-bold text-gray-800"><?php echo $item['product_name'] ?: 'Heritage Piece'; ?></p>
-                                                        <p class="text-[10px] text-gray-400 font-bold uppercase tracking-widest">SKU: <?php echo $item['sku']; ?></p>
+                                                        <span class="shadcn-badge mr-2"><?php echo htmlspecialchars($h['status']); ?></span>
+                                                        <?php if (!empty($h['tracking_id'])): ?>
+                                                            <span class="font-mono text-slate-700">AWB: <?php echo htmlspecialchars($h['tracking_id']); ?></span>
+                                                        <?php endif; ?>
+                                                        <?php if (!empty($h['tracking_url'])): ?>
+                                                            <a href="<?php echo htmlspecialchars($h['tracking_url']); ?>" target="_blank" class="ml-2 underline text-slate-800">Track Link</a>
+                                                        <?php endif; ?>
+                                                        <?php if (!empty($h['message'])): ?>
+                                                            <div class="text-slate-600 mt-1"><?php echo htmlspecialchars($h['message']); ?></div>
+                                                        <?php endif; ?>
                                                     </div>
+                                                    <div class="font-mono text-[11px] text-slate-500"><?php echo htmlspecialchars($h['order_datetime']); ?></div>
                                                 </div>
-                                            </td>
-                                            <td class="px-6 py-4">
-                                                <div class="flex flex-col">
-                                                    <?php if ($item['booking_type'] === 'rent'): ?>
-                                                        <span class="text-[11px] font-bold text-gray-700"><?php echo date('d M', strtotime($item['start_date'])); ?> - <?php echo date('d M, Y', strtotime($item['end_date'])); ?></span>
-                                                        <span class="text-[10px] text-[#800020] font-bold uppercase tracking-tighter italic">Rental (<?php echo $item['days']; ?> Days)</span>
-                                                    <?php else: ?>
-                                                        <span class="text-[10px] text-green-600 font-bold uppercase tracking-tighter">Direct Purchase</span>
-                                                    <?php endif; ?>
-                                                </div>
-                                            </td>
-                                            <td class="px-6 py-4 text-center">
-                                                <span class="text-sm font-medium text-gray-600"><?php echo $item['qty']; ?></span>
-                                            </td>
-                                            <td class="px-6 py-4 text-right">
-                                                <span class="text-sm font-bold text-gray-800">₹<?php echo number_format($item['price']); ?></span>
-                                            </td>
-                                            <td class="px-6 py-4 text-right">
-                                                <span class="text-sm font-bold text-primary">₹<?php echo number_format($item['total']); ?></span>
-                                            </td>
-                                        </tr>
-                                        <?php endforeach; ?>
-                                    </tbody>
-                                </table>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    <?php endif; ?>
+                                </div>
                             </div>
-                            <div class="p-8 bg-gray-50/30">
-                                <div class="flex justify-end">
-                                    <div class="w-full max-w-xs space-y-4">
-                                        <div class="flex justify-between text-sm">
-                                            <span class="text-gray-500">Order Subtotal</span>
-                                            <span class="text-gray-800 font-bold">₹<?php echo number_format($order['total_amount']); ?></span>
-                                        </div>
-                                        <div class="flex justify-between text-sm">
-                                            <span class="text-gray-500">Processing Fees</span>
-                                            <span class="text-gray-800 font-bold">₹0</span>
-                                        </div>
-                                        <div class="pt-4 border-t border-gray-100 flex justify-between items-center">
-                                            <span class="text-gray-800 font-bold">Total Amount Paid</span>
-                                            <span class="text-xl font-bold text-primary">₹<?php echo number_format($order['total_amount']); ?></span>
-                                        </div>
+                        </div>
+
+                        <!-- Right 4 Cols: Update Status + Customer + Payment -->
+                        <div class="lg:col-span-4 space-y-5">
+                            <div class="shadcn-card">
+                                <div class="shadcn-card-header">
+                                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-900">Update Order Status &amp; Dispatch</span>
+                                </div>
+                                <form method="POST" action="index.php?controller=orders&action=view&id=<?php echo $oid; ?>" class="shadcn-card-body space-y-3">
+                                    <input type="hidden" name="post_action" value="update_status">
+                                    <div>
+                                        <label class="shadcn-label">Order Status</label>
+                                        <select name="status" class="shadcn-select">
+                                            <?php
+                                            $currSt = strtolower((string)($order['status'] ?: 'Pending'));
+                                            foreach (['Pending', 'Paid', 'Processing', 'Shipped', 'Delivered', 'Cancelled'] as $stOpt):
+                                            ?>
+                                                <option value="<?php echo $stOpt; ?>" <?php echo strtolower($stOpt) === $currSt ? 'selected' : ''; ?>><?php echo $stOpt; ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
                                     </div>
+                                    <div>
+                                        <label class="shadcn-label">Courier Tracking ID / AWB</label>
+                                        <input type="text" name="tracking_id" class="shadcn-input font-mono text-xs" placeholder="e.g. DLH12345678">
+                                    </div>
+                                    <div>
+                                        <label class="shadcn-label">Courier Tracking URL</label>
+                                        <input type="url" name="tracking_url" class="shadcn-input font-mono text-xs" placeholder="https://www.delhivery.com/track/...">
+                                    </div>
+                                    <div>
+                                        <label class="shadcn-label">Status Note / Message</label>
+                                        <textarea name="message" rows="2" class="shadcn-textarea" placeholder="Optional dispatch note..."></textarea>
+                                    </div>
+                                    <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                                        <input type="checkbox" name="send_email" checked>
+                                        <span>Notify customer via SMTP email</span>
+                                    </label>
+                                    <button type="submit" class="shadcn-btn shadcn-btn-primary w-full">Save Status Update</button>
+                                </form>
+                            </div>
+
+                            <div class="shadcn-card">
+                                <div class="shadcn-card-header">
+                                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-900">Customer &amp; Payment</span>
+                                </div>
+                                <div class="shadcn-card-body space-y-2.5 text-xs">
+                                    <div class="font-semibold text-sm text-slate-900"><?php echo htmlspecialchars($order['cust_name'] ?: 'Guest'); ?></div>
+                                    <div class="text-slate-600"><i class="fa-solid fa-phone mr-1.5 text-slate-400"></i><?php echo htmlspecialchars((string)($order['phone'] ?: 'N/A')); ?></div>
+                                    <div class="text-slate-600"><i class="fa-solid fa-envelope mr-1.5 text-slate-400"></i><?php echo htmlspecialchars((string)($order['email'] ?: 'N/A')); ?></div>
+                                    <div class="text-slate-600 pt-2 border-t border-slate-100">
+                                        <?php echo htmlspecialchars(trim(($order['address'] ?? '') . ', ' . ($order['city'] ?? '') . ', ' . ($order['state'] ?? '') . ' - ' . ($order['pincode'] ?? ''), ', -')); ?>
+                                    </div>
+                                    <?php if (!empty($order['razorpay_payment_id'])): ?>
+                                        <div class="p-2.5 bg-slate-50 rounded border border-slate-200 font-mono text-[11px] break-all">
+                                            Razorpay: <?php echo htmlspecialchars($order['razorpay_payment_id']); ?>
+                                        </div>
+                                    <?php endif; ?>
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    <!-- Right: Customer & Payment Info -->
-                    <div class="space-y-8">
-                        <!-- Customer Profile -->
-                        <div class="bg-white p-8 rounded-2xl shadow-sm border border-gray-100">
-                            <h3 class="text-sm font-bold text-gray-400 uppercase tracking-widest mb-6">Customer Details</h3>
-                            <div class="flex items-center gap-4 mb-6">
-                                <div class="w-12 h-12 bg-gray-100 rounded-full flex items-center justify-center text-gray-400 text-lg">
-                                    <i class="fas fa-user"></i>
-                                </div>
-                                <div>
-                                    <p class="font-bold text-gray-800"><?php echo $order['cust_name'] ?: 'Guest'; ?></p>
-                                    <p class="text-xs text-gray-500">ID: #<?php echo $order['user_id']; ?></p>
-                                </div>
-                            </div>
-                            <div class="space-y-4 pt-6 border-t border-gray-50">
-                                <div class="flex items-center gap-3">
-                                    <i class="fas fa-phone text-gray-300 w-5"></i>
-                                    <span class="text-sm text-gray-600"><?php echo $order['phone'] ?: 'N/A'; ?></span>
-                                </div>
-                                <div class="flex items-center gap-3">
-                                    <i class="fas fa-envelope text-gray-300 w-5"></i>
-                                    <span class="text-sm text-gray-600 truncate"><?php echo $order['email']; ?></span>
-                                </div>
-                                <div class="flex items-start gap-3">
-                                    <i class="fas fa-map-marker-alt text-gray-300 w-5 mt-1"></i>
-                                    <span class="text-sm text-gray-600"><?php echo $order['address']; ?>, <?php echo $order['city']; ?>, <?php echo $order['state']; ?> - <?php echo $order['pincode']; ?></span>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Payment Info -->
-                        <div class="bg-white p-8 rounded-2xl shadow-sm border border-gray-100">
-                            <h3 class="text-sm font-bold text-gray-400 uppercase tracking-widest mb-6">Payment Info</h3>
-                            <div class="flex items-center justify-between mb-4">
-                                <span class="text-xs font-bold text-gray-500 uppercase">Method</span>
-                                <span class="px-2 py-1 bg-blue-50 text-blue-600 text-[10px] font-bold rounded uppercase">Razorpay</span>
-                            </div>
-                            <div class="flex items-center justify-between mb-6">
-                                <span class="text-xs font-bold text-gray-500 uppercase">Status</span>
-                                <span class="px-2 py-1 bg-green-50 text-green-600 text-[10px] font-bold rounded uppercase">Paid</span>
-                            </div>
-                            <div class="p-4 bg-gray-50 rounded-xl mb-3">
-                                <p class="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-1">Razorpay Order ID</p>
-                                <p class="text-[11px] font-mono text-gray-600 break-all"><?php echo $order['razorpay_order_id']; ?></p>
-                            </div>
-                            <div class="p-4 bg-gray-50 rounded-xl">
-                                <p class="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-1">Payment ID</p>
-                                <p class="text-[11px] font-mono text-gray-600 break-all"><?php echo $order['razorpay_payment_id']; ?></p>
-                            </div>
-                        </div>
-                    </div>
                 </div>
             </main>
         </div>
     </div>
-
-    <?php include 'Views/partials/scripts.php'; ?>
 </body>
 </html>

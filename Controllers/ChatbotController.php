@@ -5,30 +5,54 @@ use Core\Controller;
 use Models\ChatbotModel;
 
 class ChatbotController extends Controller {
+    private function ensureChatbotTables($db): void {
+        @$db->query("CREATE TABLE IF NOT EXISTS chatbot_qna (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            question VARCHAR(255) NOT NULL,
+            answer TEXT NOT NULL,
+            category VARCHAR(80) DEFAULT 'General',
+            is_active TINYINT(1) DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    }
+
     /**
-     * Show chatbot settings page.
+     * Show chatbot settings, concierge info & Q&A knowledge base.
      */
     public function settings() {
         $db = \Core\Database::getConnection('con');
+        $this->ensureChatbotTables($db);
+
+        $tab = trim((string)($_GET['tab'] ?? 'config'));
         $result = $db->query("SELECT * FROM chatbot_settings LIMIT 1");
         $settings = $result ? $result->fetch_assoc() : null;
-        
-        $provider = $settings['provider'] ?? 'gemini';
-        $groqKey = $settings['groq_key'] ?? '';
-        $geminiKey = $settings['gemini_key'] ?? '';
-        $openrouterKey = $settings['openrouter_key'] ?? '';
-        
+
+        $siteSettings = [];
+        $sr = @$db->query("SELECT setting_key, setting_value FROM site_settings WHERE setting_key LIKE 'chatbot_%'");
+        if ($sr) {
+            while ($row = $sr->fetch_assoc()) $siteSettings[$row['setting_key']] = $row['setting_value'];
+        }
+
+        $qnas = [];
+        $qr = @$db->query("SELECT * FROM chatbot_qna ORDER BY id DESC");
+        if ($qr) {
+            while ($row = $qr->fetch_assoc()) $qnas[] = $row;
+        }
+
         $this->view('chatbot_settings', [
-            'provider' => $provider,
-            'groqKey' => $groqKey,
-            'geminiKey' => $geminiKey,
-            'openrouterKey' => $openrouterKey,
-            'success' => $_GET['success'] ?? false
+            'tab' => $tab,
+            'provider' => $settings['provider'] ?? 'gemini',
+            'groqKey' => $settings['groq_key'] ?? '',
+            'geminiKey' => $settings['gemini_key'] ?? '',
+            'openrouterKey' => $settings['openrouter_key'] ?? '',
+            'siteSettings' => $siteSettings,
+            'qnas' => $qnas,
+            'success' => $_GET['success'] ?? false,
         ]);
     }
 
     /**
-     * Save chatbot settings.
+     * Save chatbot settings, concierge info, or Q&A entries.
      */
     public function saveSettings() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -37,7 +61,47 @@ class ChatbotController extends Controller {
         }
 
         $db = \Core\Database::getConnection('con');
-        
+        $this->ensureChatbotTables($db);
+        $formMode = $_POST['form_mode'] ?? 'provider';
+
+        if ($formMode === 'concierge') {
+            $pairs = [
+                'chatbot_enabled' => isset($_POST['chatbot_enabled']) ? '1' : '0',
+                'chatbot_welcome_message' => trim((string)($_POST['chatbot_welcome_message'] ?? '')),
+                'chatbot_phone_1' => trim((string)($_POST['chatbot_phone_1'] ?? '')),
+                'chatbot_phone_2' => trim((string)($_POST['chatbot_phone_2'] ?? '')),
+                'chatbot_email' => trim((string)($_POST['chatbot_email'] ?? '')),
+                'chatbot_address' => trim((string)($_POST['chatbot_address'] ?? '')),
+                'chatbot_hours' => trim((string)($_POST['chatbot_hours'] ?? '')),
+                'chatbot_system_prompt' => trim((string)($_POST['chatbot_system_prompt'] ?? '')),
+            ];
+            $stmt = $db->prepare("INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+            foreach ($pairs as $k => $v) {
+                $stmt->bind_param("ss", $k, $v);
+                $stmt->execute();
+            }
+            $stmt->close();
+            $this->redirect('index.php?controller=chatbot&action=settings&tab=concierge&success=1');
+            return;
+        } elseif ($formMode === 'qna_add') {
+            $q = trim((string)($_POST['question'] ?? ''));
+            $a = trim((string)($_POST['answer'] ?? ''));
+            $cat = trim((string)($_POST['category'] ?? 'General'));
+            if ($q !== '' && $a !== '') {
+                $stmt = $db->prepare("INSERT INTO chatbot_qna (question, answer, category) VALUES (?, ?, ?)");
+                $stmt->bind_param("sss", $q, $a, $cat);
+                $stmt->execute();
+                $stmt->close();
+            }
+            $this->redirect('index.php?controller=chatbot&action=settings&tab=qna&success=1');
+            return;
+        } elseif ($formMode === 'qna_delete') {
+            $id = (int)($_POST['id'] ?? 0);
+            if ($id > 0) @$db->query("DELETE FROM chatbot_qna WHERE id = $id LIMIT 1");
+            $this->redirect('index.php?controller=chatbot&action=settings&tab=qna&success=1');
+            return;
+        }
+
         $provider = $_POST['provider'] ?? 'gemini';
         $groqKey = $_POST['groq_key'] ?? '';
         $geminiKey = $_POST['gemini_key'] ?? '';
@@ -55,7 +119,7 @@ class ChatbotController extends Controller {
             $stmt->execute();
         }
 
-        $this->redirect('index.php?controller=chatbot&action=settings&success=1');
+        $this->redirect('index.php?controller=chatbot&action=settings&tab=config&success=1');
     }
 
     /**

@@ -87,13 +87,16 @@ class Permissions {
         if ($c === 'auth') return null;
         if ($c === 'dashboard' || $c === '') return 'view_dashboard';
         if ($c === 'user') return 'manage_users';
-        if (in_array($c, ['setting', 'settings', 'email', 'chatbot'], true)) return 'manage_settings';
+        if (in_array($c, ['setting', 'settings', 'email', 'chatbot', 'system'], true)) return 'manage_settings';
         if (in_array($c, ['orders'], true)) return 'manage_orders';
         if (in_array($c, ['discount', 'coupon'], true)) return 'manage_discounts';
+        if ($c === 'commerce') {
+            return in_array($a, ['payment', 'storefront'], true) ? 'manage_settings' : 'manage_discounts';
+        }
         if (in_array($c, ['newsletter'], true)) return 'manage_newsletter';
         if (in_array($c, ['analytics', 'report'], true)) return 'view_analytics';
         if (in_array($c, ['aianalytics', 'aimodels', 'aiplayground', 'allinonewriter', 'video_generator', 'videogenerator', 'seoagent', 'seo_agent', 'blogs', 'blog'], true)) return 'use_ai_tools';
-        if (in_array($c, ['product', 'category', 'categoryimage', 'sync', 'wooproduct', 'photodownloader', 'imageoptimizer', 'optimizer'], true)) {
+        if (in_array($c, ['product', 'category', 'categoryimage', 'sync', 'wooproduct', 'photodownloader', 'imageoptimizer', 'optimizer', 'collections', 'pdf_maker', 'pdfmaker'], true)) {
             if ($c === 'product' && in_array($a, ['delete', 'bulkdelete'], true)) {
                 return 'delete_products';
             }

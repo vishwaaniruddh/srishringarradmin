@@ -585,6 +585,124 @@ trait ProductImportExportTrait {
         exit;
     }
 
+    public function skuLookup() {
+        $rawSkus = trim((string)($_POST['skus'] ?? $_GET['skus'] ?? ''));
+        $skuList = [];
+        if ($rawSkus !== '') {
+            $parts = preg_split('/[\r\n,;]+/', $rawSkus) ?: [];
+            foreach ($parts as $p) {
+                $t = trim($p);
+                if ($t !== '') $skuList[] = $t;
+            }
+            $skuList = array_values(array_unique($skuList));
+        }
+
+        $results = [];
+        if (!empty($skuList)) {
+            $db = \Core\Database::getConnection('con');
+            foreach ($skuList as $sku) {
+                $esc = mysqli_real_escape_string($db, $sku);
+                $found = false;
+
+                $rj = @mysqli_query($db, "SELECT p.product_id AS id, p.product_code AS sku, IFNULL(NULLIF(p.ss_product_name,''), p.product_name) AS name, p.product_desc AS descr, p.rent_price, p.sales_price,
+                    (SELECT img_name FROM product_images_new pin WHERE pin.product_id = p.product_id ORDER BY pin.rank ASC LIMIT 1) AS img_name
+                    FROM product p WHERE p.product_code = '$esc' LIMIT 1");
+                if ($rj && ($row = mysqli_fetch_assoc($rj))) {
+                    $row['type'] = 'jewellery';
+                    $row['image_url'] = !empty($row['img_name']) ? ('https://srishringarr.com/yn/uploads/' . ltrim($row['img_name'], '/')) : '';
+                    $results[] = $row;
+                    $found = true;
+                }
+
+                $rg = @mysqli_query($db, "SELECT gp.gproduct_id AS id, gp.gproduct_code AS sku, IFNULL(NULLIF(gp.ss_product_name,''), gp.gproduct_name) AS name, gp.gproduct_desc AS descr, gp.rent_price, gp.sales_price,
+                    (SELECT img_name FROM product_images_new pin WHERE pin.gproduct_id = gp.gproduct_id ORDER BY pin.rank ASC LIMIT 1) AS img_name
+                    FROM garment_product gp WHERE gp.gproduct_code = '$esc' LIMIT 1");
+                if ($rg && ($row = mysqli_fetch_assoc($rg))) {
+                    $row['type'] = 'garments';
+                    $row['image_url'] = !empty($row['img_name']) ? ('https://srishringarr.com/yn/uploads/' . ltrim($row['img_name'], '/')) : '';
+                    $results[] = $row;
+                    $found = true;
+                }
+
+                if (!$found) {
+                    $results[] = ['id' => 0, 'type' => '-', 'sku' => $sku, 'name' => '(Not Found)', 'descr' => '', 'rent_price' => 0, 'sales_price' => 0, 'image_url' => ''];
+                }
+            }
+        }
+
+        if (($_POST['export_xlsx'] ?? '') === '1' && !empty($results)) {
+            if (ob_get_level()) ob_end_clean();
+            $ss = new Spreadsheet();
+            $sh = $ss->getActiveSheet();
+            $sh->setTitle('SKU Lookup');
+            $sh->fromArray([['#', 'SKU', 'Type', 'Product Name', 'Rent Price (INR)', 'Sale Price (INR)', 'Description']], null, 'A1');
+            $rIdx = 2;
+            foreach ($results as $idx => $it) {
+                $sh->fromArray([$idx + 1, $it['sku'], $it['type'], $it['name'], $it['rent_price'], $it['sales_price'], trim(strip_tags((string)$it['descr']))], null, 'A' . $rIdx);
+                $rIdx++;
+            }
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="sku_lookup_' . date('Ymd_His') . '.xlsx"');
+            (new Xlsx($ss))->save('php://output');
+            exit;
+        }
+
+        $this->view('products/sku_lookup', [
+            'rawSkus' => $rawSkus,
+            'results' => $results,
+        ]);
+    }
+
+    public function merchantFeed() {
+        if (ob_get_level()) ob_end_clean();
+        set_time_limit(240);
+        ini_set('memory_limit', '512M');
+
+        $db = \Core\Database::getConnection('con');
+        $ss = new Spreadsheet();
+        $sh = $ss->getActiveSheet();
+        $sh->setTitle('Merchant Feed');
+        $sh->fromArray([['id', 'sku', 'title', 'category', 'availability', 'rent_price_inr', 'price_inr', 'link', 'image_link']], null, 'A1');
+
+        $sql = "SELECT CONVERT('jewellery' USING utf8mb4) AS type, p.product_id AS id, p.product_code AS sku,
+                IFNULL(NULLIF(p.ss_product_name,''), p.product_name) AS title,
+                IFNULL(js.categories_name,'Jewellery') AS cat, p.rent_price, p.sales_price, p.availability,
+                (SELECT img_name FROM product_images_new pin WHERE pin.product_id = p.product_id AND pin.img_name <> '' ORDER BY pin.rank ASC LIMIT 1) AS img_name
+                FROM product p LEFT JOIN jewel_subcat js ON p.categories_id = js.subcat_id WHERE TRIM(IFNULL(p.product_name,'')) <> ''
+                UNION ALL
+                SELECT CONVERT('garments' USING utf8mb4) AS type, gp.gproduct_id AS id, gp.gproduct_code AS sku,
+                IFNULL(NULLIF(gp.ss_product_name,''), gp.gproduct_name) AS title,
+                IFNULL(g.name,'Designer Wear') AS cat, gp.rent_price, gp.sales_price, gp.availability,
+                (SELECT img_name FROM product_images_new pin WHERE pin.gproduct_id = gp.gproduct_id AND pin.img_name <> '' ORDER BY pin.rank ASC LIMIT 1) AS img_name
+                FROM garment_product gp LEFT JOIN garments g ON gp.garment_id = g.garment_id WHERE TRIM(IFNULL(gp.gproduct_name,'')) <> ''";
+
+        $res = @mysqli_query($db, $sql);
+        $rowNum = 2;
+        if ($res) {
+            while ($r = mysqli_fetch_assoc($res)) {
+                $slug = strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '-', (string)$r['title']), '-')) . '-' . $r['id'];
+                $img = !empty($r['img_name']) ? ('https://srishringarr.com/yn/uploads/' . ltrim((string)$r['img_name'], '/')) : '';
+                $sh->fromArray([
+                    $r['id'],
+                    $r['sku'],
+                    $r['title'],
+                    $r['cat'],
+                    $r['availability'] ?: 'in_stock',
+                    $r['rent_price'],
+                    $r['sales_price'],
+                    'https://www.srishringarr.com/product/' . $slug,
+                    $img,
+                ], null, 'A' . $rowNum);
+                $rowNum++;
+            }
+        }
+
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="srishringarr_products_feed_' . date('Y-m-d') . '.xlsx"');
+        (new Xlsx($ss))->save('php://output');
+        exit;
+    }
+
     public function import() {
         $productModel = new ProductModel();
         $categories = $productModel->getCategories();

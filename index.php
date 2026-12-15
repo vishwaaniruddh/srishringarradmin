@@ -50,7 +50,12 @@ $controllerMap = [
     'seo_agent' => 'SeoAgent',
     'seoagent' => 'SeoAgent',
     'blogs' => 'Blogs',
-    'blog' => 'Blogs'
+    'blog' => 'Blogs',
+    'commerce' => 'Commerce',
+    'collections' => 'Collections',
+    'pdf_maker' => 'PdfMaker',
+    'pdfmaker' => 'PdfMaker',
+    'system' => 'System'
 ];
 $rawController = strtolower(trim($_GET['controller'] ?? 'dashboard'));
 $controllerName = $controllerMap[$rawController] ?? (isset($_GET['controller']) ? ucfirst($_GET['controller']) : 'Dashboard');
