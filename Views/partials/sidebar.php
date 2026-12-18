@@ -24,7 +24,7 @@ $isDiscountsActive = in_array($currentController, ['discount', 'coupon'], true) 
 $isAiActive = in_array($currentController, ['aianalytics', 'aimodels', 'allinonewriter', 'video_generator', 'videogenerator', 'seo_agent', 'seoagent']) || 
               ($currentController === 'product' && in_array($currentAction, ['bulkaiwriter', 'desccorrector']));
 
-$isMarketingActive = in_array($currentController, ['newsletter', 'blogs', 'blog', 'email'], true);
+$isMarketingActive = in_array($currentController, ['newsletter', 'blogs', 'blog', 'email', 'reviews'], true);
 $isSystemActive = in_array($currentController, ['setting', 'settings', 'user', 'email', 'system'], true)
     || ($currentController === 'chatbot' && $currentAction === 'settings')
     || ($currentController === 'commerce' && $currentAction === 'storefront');
@@ -694,6 +694,13 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                 <a href="index.php?controller=blogs">
                     <i class="fa-solid fa-newspaper item-icon"></i>
                     <span class="item-text">Blogs Manager</span>
+                </a>
+            </li>
+
+            <li class="menu-item <?php echo ($currentController === 'reviews') ? 'active' : ''; ?>">
+                <a href="index.php?controller=reviews">
+                    <i class="fa-solid fa-star item-icon"></i>
+                    <span class="item-text">Client Reviews</span>
                 </a>
             </li>
 
