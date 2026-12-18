@@ -276,7 +276,11 @@ class CommerceController extends Controller {
                 'store_address' => trim((string)($_POST['store_address'] ?? '')),
                 'meta_pixel_id' => preg_replace('/[^0-9]/', '', (string)($_POST['meta_pixel_id'] ?? '')),
                 'google_ads_id' => trim((string)($_POST['google_ads_id'] ?? '')),
+                'google_place_id' => trim((string)($_POST['google_place_id'] ?? '')),
+                'google_places_api_key' => trim((string)($_POST['google_places_api_key'] ?? '')),
             ]);
+            $reviewsCache = __DIR__ . '/../../API/cache/google_reviews.json';
+            if (is_file($reviewsCache)) @unlink($reviewsCache);
             $flash = 'Storefront & WhatsApp settings saved to `site_settings`.';
         }
 

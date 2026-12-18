@@ -367,6 +367,14 @@
                                         <label class="shadcn-label">Google Ads Conversion ID (optional)</label>
                                         <input type="text" name="google_ads_id" class="shadcn-input font-mono text-xs" placeholder="e.g. AW-123456789" value="<?php echo htmlspecialchars((string)($settings['google_ads_id'] ?? '')); ?>">
                                     </div>
+                                    <div>
+                                        <label class="shadcn-label">Google Place ID (for Live Reviews)</label>
+                                        <input type="text" name="google_place_id" class="shadcn-input font-mono text-xs" placeholder="e.g. ChIJ..." value="<?php echo htmlspecialchars((string)($settings['google_place_id'] ?? '')); ?>">
+                                    </div>
+                                    <div>
+                                        <label class="shadcn-label">Google Places API Key</label>
+                                        <input type="password" name="google_places_api_key" class="shadcn-input font-mono text-xs" placeholder="AIza..." value="<?php echo htmlspecialchars((string)($settings['google_places_api_key'] ?? '')); ?>">
+                                    </div>
                                 </div>
                                 <button type="submit" class="shadcn-btn shadcn-btn-primary">Save Storefront Settings</button>
                             </form>
