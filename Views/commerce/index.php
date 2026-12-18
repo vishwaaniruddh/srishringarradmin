@@ -358,6 +358,16 @@
                                     <label class="shadcn-label">Showroom Full Address</label>
                                     <input type="text" name="store_address" class="shadcn-input" value="<?php echo htmlspecialchars((string)($settings['store_address'] ?? 'Shyamkamal Building B, Wing B-1, Flat 104, Agarwal Market, Vile Parle East, Mumbai - 400057')); ?>">
                                 </div>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                                    <div>
+                                        <label class="shadcn-label">Meta (Facebook/Instagram) Pixel ID</label>
+                                        <input type="text" name="meta_pixel_id" class="shadcn-input font-mono text-xs" placeholder="e.g. 123456789012345" value="<?php echo htmlspecialchars((string)($settings['meta_pixel_id'] ?? '')); ?>">
+                                    </div>
+                                    <div>
+                                        <label class="shadcn-label">Google Ads Conversion ID (optional)</label>
+                                        <input type="text" name="google_ads_id" class="shadcn-input font-mono text-xs" placeholder="e.g. AW-123456789" value="<?php echo htmlspecialchars((string)($settings['google_ads_id'] ?? '')); ?>">
+                                    </div>
+                                </div>
                                 <button type="submit" class="shadcn-btn shadcn-btn-primary">Save Storefront Settings</button>
                             </form>
                         </div>

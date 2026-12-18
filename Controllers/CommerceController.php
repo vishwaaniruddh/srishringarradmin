@@ -270,10 +270,12 @@ class CommerceController extends Controller {
                 'whatsapp_btn_label' => trim((string)($_POST['whatsapp_btn_label'] ?? 'Inquire on WhatsApp')),
                 'whatsapp_product_message' => trim((string)($_POST['whatsapp_product_message'] ?? '')),
                 'whatsapp_floating_message' => trim((string)($_POST['whatsapp_floating_message'] ?? '')),
-                'store_phone' => trim((string)($_POST['store_phone'] ?? '+91-9324243011')),
-                'store_email' => trim((string)($_POST['store_email'] ?? 'rajanipodar@gmail.com')),
-                'store_hours' => trim((string)($_POST['store_hours'] ?? 'Mon-Sun 11:00 AM - 8:30 PM')),
+                'store_phone' => trim((string)($_POST['store_phone'] ?? '+91-9892971069')),
+                'store_email' => trim((string)($_POST['store_email'] ?? 'support@srishringarr.com')),
+                'store_hours' => trim((string)($_POST['store_hours'] ?? 'Mon-Sat 11:00 AM - 8:00 PM')),
                 'store_address' => trim((string)($_POST['store_address'] ?? '')),
+                'meta_pixel_id' => preg_replace('/[^0-9]/', '', (string)($_POST['meta_pixel_id'] ?? '')),
+                'google_ads_id' => trim((string)($_POST['google_ads_id'] ?? '')),
             ]);
             $flash = 'Storefront & WhatsApp settings saved to `site_settings`.';
         }
