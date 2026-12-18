@@ -521,7 +521,7 @@ class SeoAgentController extends Controller
 
     public function downloadSitemap(): void
     {
-        $xml = $this->model->buildSitemapXml('https://www.srishringarr.com', 2500);
+        $xml = $this->model->buildSitemapXml('https://srishringarr.com', 2500);
         header('Content-Type: application/xml; charset=utf-8');
         header('Content-Disposition: attachment; filename="sitemap.xml"');
         echo $xml;
@@ -531,15 +531,20 @@ class SeoAgentController extends Controller
     public function downloadRobots(): void
     {
         $txt = "User-agent: *\n"
-            . "Allow: /\n"
+            . "Allow: /\n\n"
+            . "# Block admin, internal APIs, and private / no-SEO-value pages\n"
             . "Disallow: /new_admin/\n"
             . "Disallow: /pos/\n"
             . "Disallow: /API/\n"
+            . "Disallow: /auth\n"
+            . "Disallow: /login\n"
+            . "Disallow: /register\n"
             . "Disallow: /cart\n"
             . "Disallow: /checkout\n"
             . "Disallow: /account\n"
+            . "Disallow: /wishlist\n"
             . "Disallow: /*?days=\n\n"
-            . "Sitemap: https://www.srishringarr.com/sitemap.xml\n";
+            . "Sitemap: https://srishringarr.com/sitemap.xml\n";
         header('Content-Type: text/plain; charset=utf-8');
         header('Content-Disposition: attachment; filename="robots.txt"');
         echo $txt;

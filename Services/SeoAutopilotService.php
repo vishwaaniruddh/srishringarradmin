@@ -280,14 +280,14 @@ class SeoAutopilotService
         $sitemapPath = $rootDir . DIRECTORY_SEPARATOR . 'sitemap.xml';
         $robotsPath = $rootDir . DIRECTORY_SEPARATOR . 'robots.txt';
 
-        $xml = $this->model->buildSitemapXml('https://www.srishringarr.com', 2500);
+        $xml = $this->model->buildSitemapXml('https://srishringarr.com', 2500);
         if ($dryRun) {
             return ['dry_run' => true, 'bytes' => strlen($xml), 'path' => $sitemapPath, 'summary' => 'Dry run sitemap (' . strlen($xml) . ' bytes)'];
         }
 
         $wroteSitemap = (@file_put_contents($sitemapPath, $xml) !== false);
         if (!file_exists($robotsPath)) {
-            $robots = "User-agent: *\nAllow: /\nDisallow: /new_admin/\nDisallow: /pos/\nDisallow: /API/\nDisallow: /cart\nDisallow: /checkout\nDisallow: /account\nDisallow: /*?days=\n\nSitemap: https://www.srishringarr.com/sitemap.xml\n";
+            $robots = "User-agent: *\nAllow: /\n\nDisallow: /new_admin/\nDisallow: /pos/\nDisallow: /API/\nDisallow: /auth\nDisallow: /login\nDisallow: /register\nDisallow: /cart\nDisallow: /checkout\nDisallow: /account\nDisallow: /wishlist\nDisallow: /*?days=\n\nSitemap: https://srishringarr.com/sitemap.xml\n";
             @file_put_contents($robotsPath, $robots);
         }
 

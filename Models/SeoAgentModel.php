@@ -1103,32 +1103,75 @@ class SeoAgentModel
         return $calendar[$idx];
     }
 
-    public function buildSitemapXml(string $baseUrl = 'https://www.srishringarr.com', int $maxProducts = 2500): string
+    public function buildSitemapXml(string $baseUrl = 'https://srishringarr.com', int $maxProducts = 2500): string
     {
         $baseUrl = rtrim($baseUrl, '/');
+        $today = date('Y-m-d');
         $urls = [
-            ['loc' => $baseUrl . '/', 'priority' => '1.0', 'changefreq' => 'daily'],
-            ['loc' => $baseUrl . '/bridal', 'priority' => '0.9', 'changefreq' => 'weekly'],
-            ['loc' => $baseUrl . '/jewellery', 'priority' => '0.9', 'changefreq' => 'weekly'],
-            ['loc' => $baseUrl . '/shop', 'priority' => '0.9', 'changefreq' => 'daily'],
-            ['loc' => $baseUrl . '/blogs', 'priority' => '0.8', 'changefreq' => 'daily'],
-            ['loc' => $baseUrl . '/how-it-works', 'priority' => '0.7', 'changefreq' => 'monthly'],
-            ['loc' => $baseUrl . '/about', 'priority' => '0.6', 'changefreq' => 'monthly'],
-            ['loc' => $baseUrl . '/faq', 'priority' => '0.7', 'changefreq' => 'monthly'],
-            ['loc' => $baseUrl . '/contact', 'priority' => '0.6', 'changefreq' => 'monthly'],
+            ['loc' => $baseUrl . '/', 'lastmod' => $today, 'priority' => '1.0', 'changefreq' => 'daily'],
+            ['loc' => $baseUrl . '/shop', 'lastmod' => $today, 'priority' => '0.9', 'changefreq' => 'daily'],
+            ['loc' => $baseUrl . '/blogs', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'daily'],
+            ['loc' => $baseUrl . '/bridal', 'lastmod' => $today, 'priority' => '0.9', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/bridal/evening-gowns', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/bridal/indo-western-outfits', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/bridal/lehenga-choli', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/bridal/trail-gowns', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery', 'lastmod' => $today, 'priority' => '0.9', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/baju-bandh', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/bangles', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/borlas', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/bracelet', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/damini-mathapatti', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/earrings', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/earrings/antique', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/earrings/bugadi', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/earrings/diamond', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/earrings/imitation', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/earrings/kundan', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/earrings/oxidized', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/earrings/vilandi', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/hair-accessories', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/hath-phool', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/tikka', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/kamar-patta', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/necklace-sets', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/necklace-sets/american-diamond', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/necklace-sets/antique', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/necklace-sets/imitation', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/necklace-sets/kundan', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/necklace-sets/long-set', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/necklace-sets/mala', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/necklace-sets/marathi-set', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/necklace-sets/south-indian-set', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/necklace-sets/vilandi-polki', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/payal-pag-pan', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/pendant-set', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/ring', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/how-it-works', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'monthly'],
+            ['loc' => $baseUrl . '/about', 'lastmod' => $today, 'priority' => '0.6', 'changefreq' => 'monthly'],
+            ['loc' => $baseUrl . '/faq', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'monthly'],
+            ['loc' => $baseUrl . '/testimonials', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'monthly'],
+            ['loc' => $baseUrl . '/client-diary', 'lastmod' => $today, 'priority' => '0.6', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/contact', 'lastmod' => $today, 'priority' => '0.6', 'changefreq' => 'monthly'],
         ];
 
         if ($this->db) {
             $slugify = function ($name, $id) {
-                $s = strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '-', (string)$name), '-'));
+                $s = strtolower((string)$name);
+                $s = preg_replace('/[^\w\s-]/', '', $s);
+                $s = preg_replace('/[\s_-]+/', '-', $s);
+                $s = trim((string)$s, '-');
                 return $s !== '' ? "{$s}-{$id}" : (string)$id;
             };
 
             $r1 = @mysqli_query($this->db, "SELECT product_id, product_name FROM product WHERE TRIM(IFNULL(product_name,'')) <> '' ORDER BY product_id DESC LIMIT {$maxProducts}");
             if ($r1) {
                 while ($row = mysqli_fetch_assoc($r1)) {
+                    $slug = $slugify($row['product_name'], $row['product_id']);
+                    if ($slug === (string)$row['product_id']) continue;
                     $urls[] = [
-                        'loc' => $baseUrl . '/product/' . $slugify($row['product_name'], $row['product_id']),
+                        'loc' => $baseUrl . '/product/' . $slug,
+                        'lastmod' => $today,
                         'priority' => '0.8',
                         'changefreq' => 'weekly',
                     ];
@@ -1139,15 +1182,18 @@ class SeoAgentModel
             $r2 = @mysqli_query($this->db, "SELECT gproduct_id, gproduct_name FROM garment_product WHERE TRIM(IFNULL(gproduct_name,'')) <> '' ORDER BY gproduct_id DESC LIMIT {$half}");
             if ($r2) {
                 while ($row = mysqli_fetch_assoc($r2)) {
+                    $slug = $slugify($row['gproduct_name'], $row['gproduct_id']);
+                    if ($slug === (string)$row['gproduct_id']) continue;
                     $urls[] = [
-                        'loc' => $baseUrl . '/product/' . $slugify($row['gproduct_name'], $row['gproduct_id']),
+                        'loc' => $baseUrl . '/product/' . $slug,
+                        'lastmod' => $today,
                         'priority' => '0.8',
                         'changefreq' => 'weekly',
                     ];
                 }
             }
 
-            $r3 = @mysqli_query($this->db, "SELECT id, title, link FROM blogs WHERE isPublished = 1 AND status = 1 ORDER BY id DESC LIMIT 200");
+            $r3 = @mysqli_query($this->db, "SELECT id, title, link, created_at FROM blogs WHERE isPublished = 1 AND status = 1 ORDER BY id DESC LIMIT 200");
             if ($r3) {
                 while ($row = mysqli_fetch_assoc($r3)) {
                     $slug = trim((string)($row['link'] ?? ''));
@@ -1156,8 +1202,10 @@ class SeoAgentModel
                     } else {
                         $slug = trim($slug, '/') . '-' . $row['id'];
                     }
+                    $bLastmod = !empty($row['created_at']) ? substr((string)$row['created_at'], 0, 10) : $today;
                     $urls[] = [
                         'loc' => $baseUrl . '/blogs/' . $slug,
+                        'lastmod' => $bLastmod,
                         'priority' => '0.7',
                         'changefreq' => 'weekly',
                     ];
@@ -1169,8 +1217,10 @@ class SeoAgentModel
         $xml .= "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
         foreach ($urls as $u) {
             $loc = htmlspecialchars($u['loc'], ENT_XML1, 'UTF-8');
+            $lm = htmlspecialchars((string)($u['lastmod'] ?? $today), ENT_XML1, 'UTF-8');
             $xml .= "  <url>\n";
             $xml .= "    <loc>{$loc}</loc>\n";
+            $xml .= "    <lastmod>{$lm}</lastmod>\n";
             $xml .= "    <changefreq>{$u['changefreq']}</changefreq>\n";
             $xml .= "    <priority>{$u['priority']}</priority>\n";
             $xml .= "  </url>\n";
