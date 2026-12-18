@@ -524,7 +524,8 @@ class ReviewsController extends Controller {
         $resp = curl_exec($ch);
         $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80000) curl_close($ch);
+        unset($ch);
 
         if ($httpCode === 200 && $resp) {
             $data = json_decode($resp, true);
@@ -567,7 +568,8 @@ class ReviewsController extends Controller {
         ]);
         $resp2 = curl_exec($ch2);
         $httpCode2 = (int)curl_getinfo($ch2, CURLINFO_HTTP_CODE);
-        curl_close($ch2);
+        if (PHP_VERSION_ID < 80000) curl_close($ch2);
+        unset($ch2);
 
         if ($httpCode2 === 200 && $resp2) {
             $data2 = json_decode($resp2, true);
