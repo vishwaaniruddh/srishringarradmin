@@ -116,7 +116,7 @@
                             <span class="text-xs font-semibold uppercase tracking-wider text-slate-900">Google Places API &amp; Storefront Rating Summary</span>
                             <button type="button" onclick="document.getElementById('settingsBox').classList.add('hidden')" class="text-xs text-slate-500 hover:text-slate-800">Close</button>
                         </div>
-                        <form method="POST" action="index.php?controller=reviews&action=moderate" class="shadcn-card-body space-y-4">
+                        <form method="POST" action="index.php?controller=reviews&action=moderate" autocomplete="off" class="shadcn-card-body space-y-4">
                             <input type="hidden" name="act" value="save_settings">
                             <input type="hidden" name="return_status" value="<?php echo htmlspecialchars($statusFilter); ?>">
                             <div class="rounded-md bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 leading-relaxed">
@@ -125,23 +125,26 @@
                             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                                 <div>
                                     <label class="shadcn-label">Google Place ID</label>
-                                    <input type="text" name="google_place_id" class="shadcn-input font-mono text-xs" placeholder="ChIJ..." value="<?php echo htmlspecialchars((string)($settings['google_place_id'] ?? '')); ?>">
+                                    <input type="text" name="google_place_id" autocomplete="off" spellcheck="false" class="shadcn-input font-mono text-xs" placeholder="ChIJ..." value="<?php echo htmlspecialchars((string)($settings['google_place_id'] ?? '')); ?>">
                                 </div>
                                 <div>
                                     <label class="shadcn-label">Google Places API Key</label>
-                                    <input type="password" name="google_places_api_key" class="shadcn-input font-mono text-xs" placeholder="AIza..." value="<?php echo htmlspecialchars((string)($settings['google_places_api_key'] ?? '')); ?>">
+                                    <div class="relative">
+                                        <input type="text" id="placesApiKeyInput" name="google_places_api_key" autocomplete="off" spellcheck="false" style="-webkit-text-security: disc;" class="shadcn-input font-mono text-xs pr-14" placeholder="AIza..." value="<?php echo htmlspecialchars((string)($settings['google_places_api_key'] ?? '')); ?>">
+                                        <button type="button" onclick="const i=document.getElementById('placesApiKeyInput'); const hidden=i.style.webkitTextSecurity!=='none'; i.style.webkitTextSecurity=hidden?'none':'disc'; this.textContent=hidden?'Hide':'Show';" class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-slate-500 hover:text-slate-900 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">Show</button>
+                                    </div>
                                 </div>
                                 <div>
                                     <label class="shadcn-label">Google Maps Review Link</label>
-                                    <input type="url" name="google_reviews_url" class="shadcn-input text-xs" placeholder="https://www.google.com/maps/place/..." value="<?php echo htmlspecialchars((string)($settings['google_reviews_url'] ?? $displayUrl)); ?>">
+                                    <input type="url" name="google_reviews_url" autocomplete="off" class="shadcn-input text-xs" placeholder="https://www.google.com/maps/place/..." value="<?php echo htmlspecialchars((string)($settings['google_reviews_url'] ?? $displayUrl)); ?>">
                                 </div>
                                 <div>
                                     <label class="shadcn-label">Rating Display (e.g. 4.7)</label>
-                                    <input type="text" name="google_rating_override" class="shadcn-input text-xs" placeholder="4.7" value="<?php echo htmlspecialchars((string)($settings['google_rating_override'] ?? '')); ?>">
+                                    <input type="text" name="google_rating_override" autocomplete="off" class="shadcn-input text-xs" placeholder="4.7" value="<?php echo htmlspecialchars((string)($settings['google_rating_override'] ?? '')); ?>">
                                 </div>
                                 <div>
                                     <label class="shadcn-label">Total Reviews Count (e.g. 326)</label>
-                                    <input type="number" name="google_total_reviews_override" class="shadcn-input text-xs" placeholder="326" value="<?php echo htmlspecialchars((string)($settings['google_total_reviews_override'] ?? '')); ?>">
+                                    <input type="number" name="google_total_reviews_override" autocomplete="off" class="shadcn-input text-xs" placeholder="326" value="<?php echo htmlspecialchars((string)($settings['google_total_reviews_override'] ?? '')); ?>">
                                 </div>
                             </div>
                             <button type="submit" class="shadcn-btn shadcn-btn-primary">Save Settings</button>
