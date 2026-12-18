@@ -1153,6 +1153,9 @@ class SeoAgentModel
             ['loc' => $baseUrl . '/testimonials', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'monthly'],
             ['loc' => $baseUrl . '/client-diary', 'lastmod' => $today, 'priority' => '0.6', 'changefreq' => 'weekly'],
             ['loc' => $baseUrl . '/contact', 'lastmod' => $today, 'priority' => '0.6', 'changefreq' => 'monthly'],
+            ['loc' => $baseUrl . '/shipping-policy', 'lastmod' => $today, 'priority' => '0.5', 'changefreq' => 'monthly'],
+            ['loc' => $baseUrl . '/return-policy', 'lastmod' => $today, 'priority' => '0.5', 'changefreq' => 'monthly'],
+            ['loc' => $baseUrl . '/privacy-policy', 'lastmod' => $today, 'priority' => '0.3', 'changefreq' => 'yearly'],
         ];
 
         if ($this->db) {
