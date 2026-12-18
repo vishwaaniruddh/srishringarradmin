@@ -198,6 +198,11 @@ trait ProductCrudTrait {
                 $productModel->saveProductCategories($productId, $type, $mainCategories, $subcategories);
             }
 
+            $catalogCache = dirname(__DIR__, 3) . '/API/cache/catalog_all_v1.json';
+            if (is_file($catalogCache)) {
+                @unlink($catalogCache);
+            }
+
             $this->redirect('index.php?controller=product&action=index&success=1');
         } catch (\Exception $e) {
             $this->redirect('index.php?controller=product&action=add&error=' . urlencode($e->getMessage()));
@@ -308,9 +313,14 @@ trait ProductCrudTrait {
             }
 
             if ($returnUrl !== '') {
+                $catalogCache = dirname(__DIR__, 3) . '/API/cache/catalog_all_v1.json';
+                if (is_file($catalogCache)) @unlink($catalogCache);
                 $this->redirect($returnUrl);
                 return;
             }
+
+            $catalogCache = dirname(__DIR__, 3) . '/API/cache/catalog_all_v1.json';
+            if (is_file($catalogCache)) @unlink($catalogCache);
 
             $this->redirect("index.php?controller=product&action=edit&id=$id&type=$type&success=1" . $syncParams);
         } catch (\Exception $e) {

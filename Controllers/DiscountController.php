@@ -31,6 +31,7 @@ class DiscountController {
         // Handle delete
         if (isset($_GET['delete_id'])) {
             $this->model->deleteRule($_GET['delete_id']);
+            $this->invalidateApiCatalogCache();
             header('Location: index.php?controller=discount');
             exit;
         }
@@ -58,6 +59,7 @@ class DiscountController {
         }
 
         $this->model->addRule($data);
+        $this->invalidateApiCatalogCache();
         header('Location: index.php?controller=discount&status=saved');
         exit;
     }
@@ -79,6 +81,7 @@ class DiscountController {
         }
 
         $this->model->updateRule($data);
+        $this->invalidateApiCatalogCache();
         header('Location: index.php?controller=discount&status=updated');
         exit;
     }
@@ -113,5 +116,12 @@ class DiscountController {
         header('Content-Type: application/json');
         echo json_encode(['results' => $results]);
         exit;
+    }
+
+    private function invalidateApiCatalogCache(): void {
+        $f = __DIR__ . '/../../API/cache/catalog_all_v1.json';
+        if (is_file($f)) {
+            @unlink($f);
+        }
     }
 }
