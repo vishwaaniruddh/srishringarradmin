@@ -481,9 +481,10 @@
                         <div class="shadcn-card">
                             <div class="shadcn-card-header">
                                 <div class="flex items-center gap-2 flex-wrap">
-                                    <select id="prodFilter" class="shadcn-select" style="width:200px;">
+                                    <select id="prodFilter" class="shadcn-select" style="width:210px;">
                                         <option value="needs_seo">Needs SEO (All Gaps)</option>
                                         <option value="weak_names">Weak / Placeholder Names</option>
+                                        <option value="missing_desc">Missing / Thin Descriptions</option>
                                         <option value="missing_meta">Missing Meta Tags</option>
                                         <option value="optimized">Already Optimized</option>
                                         <option value="all">All Products</option>
@@ -493,22 +494,42 @@
                                         <option value="jewellery">Jewellery</option>
                                         <option value="garments">Garments</option>
                                     </select>
-                                    <input type="text" id="prodSearch" class="shadcn-input" style="width:220px;" placeholder="Search SKU or name...">
+                                    <input type="text" id="prodSearch" class="shadcn-input" style="width:200px;" placeholder="Search SKU or name...">
                                     <button type="button" id="btnLoadProducts" class="shadcn-btn">Filter</button>
                                 </div>
                                 <div class="flex items-center gap-2 flex-wrap">
-                                    <button type="button" class="shadcn-btn btn-bulk-optimize" data-count="5">
+                                    <button type="button" class="shadcn-btn btn-batch-runner" data-target="5">
                                         <i class="fa-solid fa-bolt text-xs"></i>
-                                        <span>Auto-Fix Next 5</span>
+                                        <span>Gemini Batch 5</span>
                                     </button>
-                                    <button type="button" class="shadcn-btn shadcn-btn-primary btn-bulk-optimize" data-count="10">
+                                    <button type="button" class="shadcn-btn btn-batch-runner" data-target="50">
+                                        <span>Batch 50</span>
+                                    </button>
+                                    <button type="button" class="shadcn-btn btn-batch-runner" data-target="200">
+                                        <span>Batch 200</span>
+                                    </button>
+                                    <button type="button" class="shadcn-btn shadcn-btn-primary btn-batch-runner" data-target="all">
                                         <i class="fa-solid fa-wand-magic-sparkles text-xs"></i>
-                                        <span>Auto-Fix Next 10</span>
+                                        <span>Run All Remaining</span>
+                                    </button>
+                                    <button type="button" id="btnStopBatch" class="shadcn-btn hidden">
+                                        <i class="fa-solid fa-stop text-xs"></i>
+                                        <span>Stop</span>
                                     </button>
                                 </div>
                             </div>
 
-                            <div id="bulkSeoLog" class="hidden px-4 py-3 bg-slate-900 text-slate-100 font-mono text-xs max-h-40 overflow-y-auto"></div>
+                            <div id="bulkProgressWrap" class="hidden px-4 py-3 bg-slate-50 border-b border-slate-200">
+                                <div class="flex items-center justify-between text-xs text-slate-700 mb-1.5">
+                                    <span id="bulkProgressText" class="font-medium">Preparing Gemini batch...</span>
+                                    <span id="bulkProgressPct" class="font-mono text-slate-600">0%</span>
+                                </div>
+                                <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                                    <div id="bulkProgressBar" class="h-full bg-slate-900 transition-all duration-300" style="width: 0%;"></div>
+                                </div>
+                            </div>
+
+                            <div id="bulkSeoLog" class="hidden px-4 py-3 bg-slate-900 text-slate-100 font-mono text-xs max-h-48 overflow-y-auto"></div>
 
                             <div>
                                 <table class="shadcn-table">
@@ -1282,30 +1303,101 @@
             finally { this.disabled = false; }
         });
 
-        document.querySelectorAll('.btn-bulk-optimize').forEach(btn => {
+        let stopBatchRequested = false;
+        const stopBatchBtn = document.getElementById('btnStopBatch');
+        if (stopBatchBtn) {
+            stopBatchBtn.addEventListener('click', () => {
+                stopBatchRequested = true;
+                stopBatchBtn.disabled = true;
+                stopBatchBtn.querySelector('span').textContent = 'Stopping...';
+            });
+        }
+
+        document.querySelectorAll('.btn-batch-runner').forEach(btn => {
             btn.addEventListener('click', async function() {
-                const count = parseInt(this.dataset.count || '5', 10);
-                const rows = Array.from(document.querySelectorAll('#prodTableBody tr[data-id]')).slice(0, count);
-                if (!rows.length) { alert('No products in current view.'); return; }
+                const targetRaw = this.dataset.target || '10';
+                const isAll = (targetRaw === 'all');
+                const targetCount = isAll ? 999999 : parseInt(targetRaw, 10);
+                let filter = document.getElementById('prodFilter').value;
+                if (filter === 'all' || filter === 'optimized') filter = 'needs_seo';
+                const type = document.getElementById('prodType').value;
+                const search = document.getElementById('prodSearch').value.trim();
+
                 const logEl = document.getElementById('bulkSeoLog');
+                const progWrap = document.getElementById('bulkProgressWrap');
+                const progBar = document.getElementById('bulkProgressBar');
+                const progText = document.getElementById('bulkProgressText');
+                const progPct = document.getElementById('bulkProgressPct');
+
+                stopBatchRequested = false;
                 logEl.classList.remove('hidden');
-                logEl.textContent = `Starting Gemini SEO Autopilot on ${rows.length} product(s)...\n`;
-                document.querySelectorAll('.btn-bulk-optimize').forEach(b => b.disabled = true);
-                for (const row of rows) {
-                    const id = row.dataset.id, type = row.dataset.type;
-                    logEl.textContent += `Optimizing ${type}#${id}...\n`;
+                progWrap.classList.remove('hidden');
+                stopBatchBtn.classList.remove('hidden');
+                stopBatchBtn.disabled = false;
+                stopBatchBtn.querySelector('span').textContent = 'Stop';
+                document.querySelectorAll('.btn-batch-runner').forEach(b => b.disabled = true);
+
+                let totalSaved = 0;
+                let totalErrors = 0;
+                let initialRemaining = null;
+                let consecutiveFailures = 0;
+                logEl.textContent = `Starting Gemini 5-SKU Batch Runner (filter=${filter}, type=${type}, target=${targetRaw})...\n`;
+
+                while (!stopBatchRequested && (totalSaved + totalErrors) < targetCount) {
+                    const remainingNeeded = targetCount - (totalSaved + totalErrors);
+                    const batchSize = isAll ? 5 : Math.min(5, remainingNeeded);
+                    progText.textContent = `Running Gemini batch (${totalSaved} saved so far)...`;
+
                     try {
-                        const res = await postAction('optimizeProduct', { id, type, auto_save: true, update_name_desc: true });
-                        logEl.textContent += `  OK [${res.product.code}] (${res.model}${res.used_fallback ? ' fallback' : ''}) -> ${res.seo.meta_title} [Saved: ${res.saved_tables}]\n`;
-                        row.children[2].textContent = res.seo.meta_title || '';
-                        row.children[3].textContent = (res.seo.meta_description || '').slice(0, 90);
+                        const res = await postAction('optimizeBatch', {
+                            filter,
+                            type,
+                            search,
+                            batch_size: batchSize,
+                            overwrite_desc: false
+                        });
+                        consecutiveFailures = 0;
+                        if (initialRemaining === null) {
+                            initialRemaining = (res.remaining || 0) + (res.saved || 0);
+                        }
+                        totalSaved += (res.saved || 0);
+                        totalErrors += (res.errors || 0);
+
+                        for (const item of (res.results || [])) {
+                            logEl.textContent += item.ok
+                                ? `  OK [${item.code}] (${res.model}) -> ${item.meta_title}\n`
+                                : `  SKIP [${item.code}] -> ${item.error}\n`;
+                        }
+                        logEl.scrollTop = logEl.scrollHeight;
+
+                        const denom = isAll ? Math.max(1, initialRemaining || 1) : Math.max(1, targetCount);
+                        const pct = Math.min(100, Math.round((totalSaved / denom) * 100));
+                        progBar.style.width = `${pct}%`;
+                        progPct.textContent = `${pct}%`;
+                        progText.textContent = `Saved ${totalSaved} SKU(s) · Remaining in queue: ${res.remaining ?? 0}`;
+
+                        if (res.done || !res.processed || res.remaining === 0) {
+                            logEl.textContent += `All remaining items in "${filter}" are now complete!\n`;
+                            break;
+                        }
                     } catch (e) {
-                        logEl.textContent += `  ERROR ${type}#${id}: ${e.message}\n`;
+                        consecutiveFailures++;
+                        logEl.textContent += `  BATCH ERROR: ${e.message}\n`;
+                        logEl.scrollTop = logEl.scrollHeight;
+                        if (consecutiveFailures >= 3) {
+                            logEl.textContent += 'Stopped after 3 consecutive errors.\n';
+                            break;
+                        }
+                        await new Promise(r => setTimeout(r, 2500));
                     }
-                    logEl.scrollTop = logEl.scrollHeight;
                 }
-                logEl.textContent += 'Batch complete! Check "Logs & Fallbacks" tab for full generated/saved payloads.\n';
-                document.querySelectorAll('.btn-bulk-optimize').forEach(b => b.disabled = false);
+
+                if (stopBatchRequested) {
+                    logEl.textContent += `Paused by user after ${totalSaved} saved SKU(s). Click any Batch button anytime to resume.\n`;
+                }
+                document.querySelectorAll('.btn-batch-runner').forEach(b => b.disabled = false);
+                stopBatchBtn.classList.add('hidden');
+                document.getElementById('btnLoadProducts').click();
             });
         });
 

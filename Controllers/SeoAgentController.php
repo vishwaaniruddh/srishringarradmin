@@ -261,6 +261,125 @@ class SeoAgentController extends Controller
         ]);
     }
 
+    public function optimizeBatch(): void
+    {
+        @set_time_limit(120);
+        $in = $this->getJsonInput();
+        $filter = (string)($in['filter'] ?? 'needs_seo');
+        if (!in_array($filter, ['needs_seo', 'weak_names', 'missing_desc', 'missing_meta'], true)) {
+            $filter = 'needs_seo';
+        }
+        $type = (string)($in['type'] ?? 'all');
+        if (!in_array($type, ['all', 'jewellery', 'garments'], true)) {
+            $type = 'all';
+        }
+        $batchSize = max(1, min(10, (int)($in['batch_size'] ?? 5)));
+        $overwriteDesc = !empty($in['overwrite_desc']);
+        $search = trim((string)($in['search'] ?? ''));
+
+        $queue = [];
+        if ($filter === 'needs_seo' && $search === '') {
+            $weak = $this->model->getProductsNeedingSeo('weak_names', $type, '', $batchSize);
+            $queue = $weak;
+            if (count($queue) < $batchSize) {
+                $more = $this->model->getProductsNeedingSeo('needs_seo', $type, '', $batchSize + count($queue));
+                $seen = [];
+                foreach ($queue as $q) $seen[$q['type'] . '#' . $q['id']] = true;
+                foreach ($more as $m) {
+                    $k = $m['type'] . '#' . $m['id'];
+                    if (isset($seen[$k])) continue;
+                    $seen[$k] = true;
+                    $queue[] = $m;
+                    if (count($queue) >= $batchSize) break;
+                }
+            }
+        } else {
+            $queue = $this->model->getProductsNeedingSeo($filter, $type, $search, $batchSize);
+        }
+
+        if (empty($queue)) {
+            $this->json([
+                'ok' => true,
+                'processed' => 0,
+                'saved' => 0,
+                'errors' => 0,
+                'remaining' => 0,
+                'results' => [],
+                'done' => true,
+            ]);
+        }
+
+        $gemRes = $this->gemini->optimizeProductsBatch($queue);
+        if (!($gemRes['ok'] ?? false)) {
+            $this->logGeminiOperation('product_seo_batch_error', $filter, 'Batch optimization failed (' . count($queue) . ' items)', $gemRes);
+            $this->json(['ok' => false, 'error' => $gemRes['error'] ?? 'Gemini batch error'], 500);
+        }
+
+        $rawItems = $gemRes['data']['items'] ?? (is_array($gemRes['data']) && array_is_list($gemRes['data']) ? $gemRes['data'] : []);
+        $byKey = [];
+        $byIdOnly = [];
+        foreach ((array)$rawItems as $it) {
+            if (!is_array($it) || empty($it['id'])) continue;
+            $itType = (($it['type'] ?? '') === 'garments') ? 'garments' : 'jewellery';
+            $byKey[$itType . '#' . (int)$it['id']] = $it;
+            $byIdOnly[(int)$it['id']] = $it;
+        }
+
+        $saved = 0;
+        $errors = 0;
+        $results = [];
+        foreach ($queue as $p) {
+            $k = $p['type'] . '#' . (int)$p['id'];
+            $seo = $byKey[$k] ?? ($byIdOnly[(int)$p['id']] ?? null);
+            if (!is_array($seo) || trim((string)($seo['meta_title'] ?? '')) === '' || trim((string)($seo['meta_description'] ?? '')) === '') {
+                $errors++;
+                $results[] = ['id' => (int)$p['id'], 'type' => $p['type'], 'code' => $p['code'], 'ok' => false, 'error' => 'Missing output in batch'];
+                continue;
+            }
+
+            if (!$overwriteDesc) {
+                $seo['preserve_existing_desc'] = true;
+            }
+            $saveRes = $this->model->saveProductSeo((int)$p['id'], (string)$p['type'], $seo, true);
+            if (!empty($saveRes['ok'])) {
+                $saved++;
+                $results[] = [
+                    'id' => (int)$p['id'],
+                    'type' => $p['type'],
+                    'code' => $p['code'],
+                    'ok' => true,
+                    'meta_title' => $seo['meta_title'] ?? '',
+                    'tables' => $saveRes['tables'],
+                ];
+            } else {
+                $errors++;
+                $results[] = ['id' => (int)$p['id'], 'type' => $p['type'], 'code' => $p['code'], 'ok' => false, 'error' => $saveRes['error'] ?? 'DB save failed'];
+            }
+        }
+
+        $remaining = $this->model->countProductsNeedingSeo($filter, $type);
+        $this->logGeminiOperation(
+            'product_seo_batch',
+            "{$filter}/{$type}",
+            "Batch optimized {$saved}/" . count($queue) . " products ({$remaining} remaining)",
+            $gemRes,
+            ['saved' => $saved, 'errors' => $errors, 'remaining' => $remaining],
+            'product, garment_product, seo_meta'
+        );
+
+        $this->json([
+            'ok' => true,
+            'processed' => count($queue),
+            'saved' => $saved,
+            'errors' => $errors,
+            'remaining' => $remaining,
+            'model' => $gemRes['model'] ?? '',
+            'tokens' => (int)($gemRes['tokens'] ?? 0),
+            'results' => $results,
+            'done' => ($remaining <= 0),
+        ]);
+    }
+
     public function generateKeywords(): void
     {
         $in = $this->getJsonInput();

@@ -102,7 +102,8 @@ class SeoGeminiService
             $response = curl_exec($ch);
             $curlErr = curl_error($ch);
             $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            @curl_close($ch);
+            if (PHP_VERSION_ID < 80000) curl_close($ch);
+            unset($ch);
             $attemptMs = (int)round((microtime(true) - $t0) * 1000);
 
             if ($curlErr) {
@@ -236,6 +237,55 @@ class SeoGeminiService
             . "}";
 
         return $this->generate($prompt, true, 0.35, 45, 'fast');
+    }
+
+    /**
+     * Optimize a batch of up to 12 products in a single structured Gemini Flash call
+     * so thousands of SKUs can be processed quickly without per-item latency.
+     */
+    public function optimizeProductsBatch(array $products): array
+    {
+        if (empty($products)) {
+            return ['ok' => false, 'error' => 'Empty product batch.'];
+        }
+
+        $itemsInput = [];
+        foreach ($products as $p) {
+            $currentName = trim((string)($p['name'] ?? ''));
+            $rawDesc = trim(strip_tags((string)($p['description'] ?? '')));
+            $itemsInput[] = [
+                'id' => (int)$p['id'],
+                'type' => ($p['type'] === 'garments') ? 'garments' : 'jewellery',
+                'sku' => (string)($p['code'] ?? ''),
+                'name' => $currentName,
+                'needs_name' => ($currentName === '' || strlen($currentName) < 6 || is_numeric($currentName)),
+                'category' => (string)($p['category_name'] ?? ''),
+                'availability' => (string)($p['availability'] ?? 'both'),
+                'rent_inr' => (string)($p['rent_price'] ?? ''),
+                'sale_inr' => (string)($p['sales_price'] ?? ''),
+                'colors' => (string)($p['brand_color'] ?? ''),
+                'needs_desc' => (mb_strlen($rawDesc) < 80),
+                'desc_snippet' => mb_substr($rawDesc, 0, 260),
+            ];
+        }
+
+        $prompt = $this->brandContext() . "\n"
+            . "Act as a Senior E-Commerce SEO Specialist. Optimize EVERY item in this JSON array for Google Search (supporting BOTH Rent & Buy intent where applicable).\n"
+            . "Input Products JSON:\n"
+            . json_encode($itemsInput, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n\n"
+            . "Rules:\n"
+            . "- Return ONLY a valid JSON object: {\"items\": [ ... ]} containing one entry per input product matching its exact `id` and `type`.\n"
+            . "- If `needs_name` is true, provide a clear 8-14 word descriptive `suggested_name` (no SKU); otherwise keep/lightly polish the existing name.\n"
+            . "- `meta_title`: SEO title <= 60 chars ending with `| Sri Shringarr` (include Rent/Buy hook if fits).\n"
+            . "- `meta_description`: Compelling 135-155 char description mentioning style, Rent/Buy, and Mumbai/pan-India delivery.\n"
+            . "- `focus_keyword`: 3-5 word primary search phrase.\n"
+            . "- `meta_keywords`: 8-12 comma-separated high-intent rent & buy keywords.\n"
+            . "- `short_desc`: 1-2 crisp sentences <= 180 chars.\n"
+            . "- `product_desc`: Rich 75-110 word product description with Key Features (Material/Craftsmanship, Color, Occasion, Rent & Buy Availability).\n"
+            . "- `seo_score`: integer 85-95.\n"
+            . "Schema per item: {\"id\":123,\"type\":\"jewellery\",\"suggested_name\":\"...\",\"meta_title\":\"...\",\"meta_description\":\"...\",\"focus_keyword\":\"...\",\"meta_keywords\":\"...\",\"short_desc\":\"...\",\"product_desc\":\"...\",\"seo_score\":90}";
+
+        return $this->generate($prompt, true, 0.35, 75, 'fast');
     }
 
     public function generateKeywordStrategy(string $topic, string $intent = 'both', string $city = 'Mumbai'): array

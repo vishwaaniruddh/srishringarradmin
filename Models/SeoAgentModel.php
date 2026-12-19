@@ -387,6 +387,9 @@ class SeoAgentModel
         if ($filter === 'weak_names') {
             $whereJ .= " AND (TRIM(IFNULL(p.product_name,'')) = '' OR CHAR_LENGTH(TRIM(p.product_name)) < 6 OR TRIM(p.product_name) REGEXP '^[0-9]+$')";
             $whereG .= " AND (TRIM(IFNULL(gp.gproduct_name,'')) = '' OR CHAR_LENGTH(TRIM(gp.gproduct_name)) < 6 OR TRIM(gp.gproduct_name) REGEXP '^[0-9]+$')";
+        } elseif ($filter === 'missing_desc') {
+            $whereJ .= " AND CHAR_LENGTH(TRIM(IFNULL(p.product_desc,''))) < 40";
+            $whereG .= " AND CHAR_LENGTH(TRIM(IFNULL(gp.gproduct_desc,''))) < 40";
         } elseif ($filter === 'missing_meta') {
             $whereJ .= " AND (TRIM(IFNULL(p.meta_title,'')) = '' OR TRIM(IFNULL(p.meta_description,'')) = '')";
             $whereG .= " AND (TRIM(IFNULL(gp.meta_title,'')) = '' OR TRIM(IFNULL(gp.meta_description,'')) = '')";
@@ -394,8 +397,8 @@ class SeoAgentModel
             $whereJ .= " AND TRIM(IFNULL(p.meta_title,'')) <> '' AND TRIM(IFNULL(p.meta_description,'')) <> ''";
             $whereG .= " AND TRIM(IFNULL(gp.meta_title,'')) <> '' AND TRIM(IFNULL(gp.meta_description,'')) <> ''";
         } elseif ($filter === 'needs_seo') {
-            $whereJ .= " AND (TRIM(IFNULL(p.meta_title,'')) = '' OR TRIM(IFNULL(p.meta_description,'')) = '' OR CHAR_LENGTH(TRIM(IFNULL(p.product_name,''))) < 6 OR TRIM(IFNULL(p.product_name,'')) REGEXP '^[0-9]+$')";
-            $whereG .= " AND (TRIM(IFNULL(gp.meta_title,'')) = '' OR TRIM(IFNULL(gp.meta_description,'')) = '' OR CHAR_LENGTH(TRIM(IFNULL(gp.gproduct_name,''))) < 6 OR TRIM(IFNULL(gp.gproduct_name,'')) REGEXP '^[0-9]+$')";
+            $whereJ .= " AND (TRIM(IFNULL(p.meta_title,'')) = '' OR TRIM(IFNULL(p.meta_description,'')) = '' OR CHAR_LENGTH(TRIM(IFNULL(p.product_desc,''))) < 40 OR CHAR_LENGTH(TRIM(IFNULL(p.product_name,''))) < 6 OR TRIM(IFNULL(p.product_name,'')) REGEXP '^[0-9]+$')";
+            $whereG .= " AND (TRIM(IFNULL(gp.meta_title,'')) = '' OR TRIM(IFNULL(gp.meta_description,'')) = '' OR CHAR_LENGTH(TRIM(IFNULL(gp.gproduct_desc,''))) < 40 OR CHAR_LENGTH(TRIM(IFNULL(gp.gproduct_name,''))) < 6 OR TRIM(IFNULL(gp.gproduct_name,'')) REGEXP '^[0-9]+$')";
         }
 
         if ($searchEsc !== '') {
@@ -525,7 +528,9 @@ class SeoAgentModel
         ];
 
         $willUpdateName = ($updateNameAndDesc && $newName !== '' && ($isPlaceholder || !empty($seo['force_name_update'])));
-        $willUpdateDesc = ($updateNameAndDesc && $newDesc !== '');
+        $existingDescLen = mb_strlen(trim(strip_tags((string)($existing['description'] ?? ''))));
+        $preserveExistingDesc = !empty($seo['preserve_existing_desc']) && $existingDescLen >= 80;
+        $willUpdateDesc = ($updateNameAndDesc && $newDesc !== '' && !$preserveExistingDesc);
 
         if ($type === 'garments') {
             if ($willUpdateName) {
@@ -584,6 +589,36 @@ class SeoAgentModel
         }
 
         return ['ok' => $ok, 'saved_fields' => $savedFields, 'tables' => $tables, 'error' => $err];
+    }
+
+    public function countProductsNeedingSeo(string $filter = 'needs_seo', string $type = 'all'): int
+    {
+        if (!$this->db) return 0;
+        $whereJ = "1=1";
+        $whereG = "1=1";
+        if ($filter === 'weak_names') {
+            $whereJ = "(TRIM(IFNULL(product_name,'')) = '' OR CHAR_LENGTH(TRIM(product_name)) < 6 OR TRIM(product_name) REGEXP '^[0-9]+$')";
+            $whereG = "(TRIM(IFNULL(gproduct_name,'')) = '' OR CHAR_LENGTH(TRIM(gproduct_name)) < 6 OR TRIM(gproduct_name) REGEXP '^[0-9]+$')";
+        } elseif ($filter === 'missing_desc') {
+            $whereJ = "CHAR_LENGTH(TRIM(IFNULL(product_desc,''))) < 40";
+            $whereG = "CHAR_LENGTH(TRIM(IFNULL(gproduct_desc,''))) < 40";
+        } elseif ($filter === 'missing_meta') {
+            $whereJ = "(TRIM(IFNULL(meta_title,'')) = '' OR TRIM(IFNULL(meta_description,'')) = '')";
+            $whereG = "(TRIM(IFNULL(meta_title,'')) = '' OR TRIM(IFNULL(meta_description,'')) = '')";
+        } elseif ($filter === 'needs_seo') {
+            $whereJ = "(TRIM(IFNULL(meta_title,'')) = '' OR TRIM(IFNULL(meta_description,'')) = '' OR CHAR_LENGTH(TRIM(IFNULL(product_desc,''))) < 40 OR CHAR_LENGTH(TRIM(IFNULL(product_name,''))) < 6 OR TRIM(IFNULL(product_name,'')) REGEXP '^[0-9]+$')";
+            $whereG = "(TRIM(IFNULL(meta_title,'')) = '' OR TRIM(IFNULL(meta_description,'')) = '' OR CHAR_LENGTH(TRIM(IFNULL(gproduct_desc,''))) < 40 OR CHAR_LENGTH(TRIM(IFNULL(gproduct_name,''))) < 6 OR TRIM(IFNULL(gproduct_name,'')) REGEXP '^[0-9]+$')";
+        }
+        $total = 0;
+        if ($type === 'all' || $type === 'jewellery') {
+            $r = @mysqli_query($this->db, "SELECT COUNT(*) FROM product WHERE {$whereJ}");
+            if ($r) $total += (int)mysqli_fetch_row($r)[0];
+        }
+        if ($type === 'all' || $type === 'garments') {
+            $r = @mysqli_query($this->db, "SELECT COUNT(*) FROM garment_product WHERE {$whereG}");
+            if ($r) $total += (int)mysqli_fetch_row($r)[0];
+        }
+        return $total;
     }
 
     public function saveKeywordsBatch(array $keywords, string $keywordFor = 'both'): array
