@@ -370,7 +370,29 @@
                                                         <?php echo htmlspecialchars(ucwords(str_replace('_', ' ', $it['status']))); ?>
                                                     </span>
                                                 </td>
-                                                <td style="text-align:right;">
+                                                <td style="text-align:right; white-space:nowrap;">
+                                                    <?php
+                                                        $rawPhone = preg_replace('/[^0-9]/', '', (string)($it['phone'] ?? ''));
+                                                        if (strlen($rawPhone) === 10) {
+                                                            $rawPhone = '91' . $rawPhone;
+                                                        }
+                                                    ?>
+                                                    <?php if ($rawPhone !== '' && $it['status'] !== 'completed'): ?>
+                                                        <?php
+                                                            $waMsg = sprintf(
+                                                                'Hi %s! This is Sri Shringarr Fashion Studio. We noticed %d item(s) worth Rs.%s in your bag at srishringarr.com/cart — let us know if you need help with sizing, dates, or completing your booking!',
+                                                                $it['customer'] !== 'Guest Shopper' ? $it['customer'] : 'there',
+                                                                (int)$it['items_count'],
+                                                                number_format((float)$it['cart_total'])
+                                                            );
+                                                        ?>
+                                                        <a href="https://wa.me/<?php echo htmlspecialchars($rawPhone); ?>?text=<?php echo rawurlencode($waMsg); ?>"
+                                                           target="_blank"
+                                                           rel="noopener noreferrer"
+                                                           class="shadcn-btn shadcn-btn-sm shadcn-btn-primary mr-1">
+                                                            WhatsApp
+                                                        </a>
+                                                    <?php endif; ?>
                                                     <?php if ($it['id'] > 0): ?>
                                                         <form method="POST" action="index.php?controller=analytics&action=checkoutVisitors" class="inline">
                                                             <input type="hidden" name="action_type" value="delete_visitor">
