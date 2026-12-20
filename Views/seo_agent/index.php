@@ -486,6 +486,8 @@
                                         <option value="weak_names">Weak / Placeholder Names</option>
                                         <option value="missing_desc">Missing / Thin Descriptions</option>
                                         <option value="missing_meta">Missing Meta Tags</option>
+                                        <option value="missing_keywords">Missing Keywords (<?php echo (int)$health['missing_keywords']; ?>)</option>
+                                        <option value="missing_images">Missing Images (<?php echo (int)$health['missing_images']; ?>)</option>
                                         <option value="optimized">Already Optimized</option>
                                         <option value="all">All Products</option>
                                     </select>
@@ -1663,6 +1665,40 @@
         });
 
         // 9. SEO Director Chat
+        function formatDirectorMarkdown(raw) {
+            const safe = escHtml(raw || '');
+            const lines = safe.split(/\r?\n/);
+            let html = '';
+            let inList = false;
+            const inlineFmt = (s) => s
+                .replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>')
+                .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+                .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+                .replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-100 text-slate-800 text-[11px]">$1</code>');
+
+            for (const line of lines) {
+                const t = line.trim();
+                if (/^(\*{3,}|-{3,})$/.test(t)) {
+                    if (inList) { html += '</ul>'; inList = false; }
+                    html += '<hr class="my-2 border-slate-200">';
+                } else if (/^#{1,3}\s+/.test(t)) {
+                    if (inList) { html += '</ul>'; inList = false; }
+                    html += `<div class="font-semibold text-slate-900 mt-2 mb-1">${inlineFmt(t.replace(/^#{1,3}\s+/, ''))}</div>`;
+                } else if (/^[*\-]\s+/.test(t)) {
+                    if (!inList) { html += '<ul class="list-disc pl-5 space-y-1 my-1.5">'; inList = true; }
+                    html += `<li>${inlineFmt(t.replace(/^[*\-]\s+/, ''))}</li>`;
+                } else if (t === '') {
+                    if (inList) { html += '</ul>'; inList = false; }
+                    html += '<div class="h-1.5"></div>';
+                } else {
+                    if (inList) { html += '</ul>'; inList = false; }
+                    html += `<p class="my-1 leading-relaxed">${inlineFmt(t)}</p>`;
+                }
+            }
+            if (inList) html += '</ul>';
+            return html;
+        }
+
         async function sendChat() {
             const input = document.getElementById('chatInput');
             const msg = input.value.trim();
@@ -1675,7 +1711,7 @@
             btn.disabled = true;
             try {
                 const res = await postAction('chat', { message: msg });
-                box.innerHTML += `<div class="p-3 rounded bg-white border border-slate-200 text-slate-800 mr-8 whitespace-pre-line"><strong>SEO Director (${escHtml(res.model)}):</strong>\n${escHtml(res.reply)}</div>`;
+                box.innerHTML += `<div class="p-3 rounded bg-white border border-slate-200 text-slate-800 mr-8"><div class="text-[11px] font-semibold text-slate-500 mb-1">SEO Director (${escHtml(res.model)})</div><div class="text-xs text-slate-800">${formatDirectorMarkdown(res.reply)}</div></div>`;
             } catch (e) {
                 box.innerHTML += `<div class="p-3 rounded bg-white border border-slate-300 text-slate-700">Error: ${escHtml(e.message)}</div>`;
             } finally {

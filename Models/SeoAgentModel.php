@@ -393,12 +393,18 @@ class SeoAgentModel
         } elseif ($filter === 'missing_meta') {
             $whereJ .= " AND (TRIM(IFNULL(p.meta_title,'')) = '' OR TRIM(IFNULL(p.meta_description,'')) = '')";
             $whereG .= " AND (TRIM(IFNULL(gp.meta_title,'')) = '' OR TRIM(IFNULL(gp.meta_description,'')) = '')";
+        } elseif ($filter === 'missing_keywords') {
+            $whereJ .= " AND TRIM(IFNULL(p.meta_keywords,'')) = '' AND TRIM(IFNULL(p.ss_seo_keywords,'')) = ''";
+            $whereG .= " AND TRIM(IFNULL(gp.meta_keywords,'')) = '' AND TRIM(IFNULL(gp.ss_seo_keywords,'')) = ''";
+        } elseif ($filter === 'missing_images') {
+            $whereJ .= " AND TRIM(IFNULL(p.product_image,'')) = '' AND NOT EXISTS (SELECT 1 FROM product_images_new pin WHERE pin.product_id = p.product_id)";
+            $whereG .= " AND TRIM(IFNULL(gp.gproduct_image,'')) = '' AND NOT EXISTS (SELECT 1 FROM product_images_new pin WHERE pin.gproduct_id = gp.gproduct_id)";
         } elseif ($filter === 'optimized') {
             $whereJ .= " AND TRIM(IFNULL(p.meta_title,'')) <> '' AND TRIM(IFNULL(p.meta_description,'')) <> ''";
             $whereG .= " AND TRIM(IFNULL(gp.meta_title,'')) <> '' AND TRIM(IFNULL(gp.meta_description,'')) <> ''";
         } elseif ($filter === 'needs_seo') {
-            $whereJ .= " AND (TRIM(IFNULL(p.meta_title,'')) = '' OR TRIM(IFNULL(p.meta_description,'')) = '' OR CHAR_LENGTH(TRIM(IFNULL(p.product_desc,''))) < 40 OR CHAR_LENGTH(TRIM(IFNULL(p.product_name,''))) < 6 OR TRIM(IFNULL(p.product_name,'')) REGEXP '^[0-9]+$')";
-            $whereG .= " AND (TRIM(IFNULL(gp.meta_title,'')) = '' OR TRIM(IFNULL(gp.meta_description,'')) = '' OR CHAR_LENGTH(TRIM(IFNULL(gp.gproduct_desc,''))) < 40 OR CHAR_LENGTH(TRIM(IFNULL(gp.gproduct_name,''))) < 6 OR TRIM(IFNULL(gp.gproduct_name,'')) REGEXP '^[0-9]+$')";
+            $whereJ .= " AND (TRIM(IFNULL(p.meta_title,'')) = '' OR TRIM(IFNULL(p.meta_description,'')) = '' OR (TRIM(IFNULL(p.meta_keywords,'')) = '' AND TRIM(IFNULL(p.ss_seo_keywords,'')) = '') OR CHAR_LENGTH(TRIM(IFNULL(p.product_desc,''))) < 40 OR CHAR_LENGTH(TRIM(IFNULL(p.product_name,''))) < 6 OR TRIM(IFNULL(p.product_name,'')) REGEXP '^[0-9]+$')";
+            $whereG .= " AND (TRIM(IFNULL(gp.meta_title,'')) = '' OR TRIM(IFNULL(gp.meta_description,'')) = '' OR (TRIM(IFNULL(gp.meta_keywords,'')) = '' AND TRIM(IFNULL(gp.ss_seo_keywords,'')) = '') OR CHAR_LENGTH(TRIM(IFNULL(gp.gproduct_desc,''))) < 40 OR CHAR_LENGTH(TRIM(IFNULL(gp.gproduct_name,''))) < 6 OR TRIM(IFNULL(gp.gproduct_name,'')) REGEXP '^[0-9]+$')";
         }
 
         if ($searchEsc !== '') {
@@ -605,9 +611,15 @@ class SeoAgentModel
         } elseif ($filter === 'missing_meta') {
             $whereJ = "(TRIM(IFNULL(meta_title,'')) = '' OR TRIM(IFNULL(meta_description,'')) = '')";
             $whereG = "(TRIM(IFNULL(meta_title,'')) = '' OR TRIM(IFNULL(meta_description,'')) = '')";
+        } elseif ($filter === 'missing_keywords') {
+            $whereJ = "(TRIM(IFNULL(meta_keywords,'')) = '' AND TRIM(IFNULL(ss_seo_keywords,'')) = '')";
+            $whereG = "(TRIM(IFNULL(meta_keywords,'')) = '' AND TRIM(IFNULL(ss_seo_keywords,'')) = '')";
+        } elseif ($filter === 'missing_images') {
+            $whereJ = "(TRIM(IFNULL(product_image,'')) = '' AND NOT EXISTS (SELECT 1 FROM product_images_new pin WHERE pin.product_id = product.product_id))";
+            $whereG = "(TRIM(IFNULL(gproduct_image,'')) = '' AND NOT EXISTS (SELECT 1 FROM product_images_new pin WHERE pin.gproduct_id = garment_product.gproduct_id))";
         } elseif ($filter === 'needs_seo') {
-            $whereJ = "(TRIM(IFNULL(meta_title,'')) = '' OR TRIM(IFNULL(meta_description,'')) = '' OR CHAR_LENGTH(TRIM(IFNULL(product_desc,''))) < 40 OR CHAR_LENGTH(TRIM(IFNULL(product_name,''))) < 6 OR TRIM(IFNULL(product_name,'')) REGEXP '^[0-9]+$')";
-            $whereG = "(TRIM(IFNULL(meta_title,'')) = '' OR TRIM(IFNULL(meta_description,'')) = '' OR CHAR_LENGTH(TRIM(IFNULL(gproduct_desc,''))) < 40 OR CHAR_LENGTH(TRIM(IFNULL(gproduct_name,''))) < 6 OR TRIM(IFNULL(gproduct_name,'')) REGEXP '^[0-9]+$')";
+            $whereJ = "(TRIM(IFNULL(meta_title,'')) = '' OR TRIM(IFNULL(meta_description,'')) = '' OR (TRIM(IFNULL(meta_keywords,'')) = '' AND TRIM(IFNULL(ss_seo_keywords,'')) = '') OR CHAR_LENGTH(TRIM(IFNULL(product_desc,''))) < 40 OR CHAR_LENGTH(TRIM(IFNULL(product_name,''))) < 6 OR TRIM(IFNULL(product_name,'')) REGEXP '^[0-9]+$')";
+            $whereG = "(TRIM(IFNULL(meta_title,'')) = '' OR TRIM(IFNULL(meta_description,'')) = '' OR (TRIM(IFNULL(meta_keywords,'')) = '' AND TRIM(IFNULL(ss_seo_keywords,'')) = '') OR CHAR_LENGTH(TRIM(IFNULL(gproduct_desc,''))) < 40 OR CHAR_LENGTH(TRIM(IFNULL(gproduct_name,''))) < 6 OR TRIM(IFNULL(gproduct_name,'')) REGEXP '^[0-9]+$')";
         }
         $total = 0;
         if ($type === 'all' || $type === 'jewellery') {

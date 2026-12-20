@@ -197,7 +197,10 @@ class SeoGeminiService
 
     private function brandContext(): string
     {
-        return "Brand: Sri Shringarr Fashion Studio (https://www.srishringarr.com)\n"
+        $today = date('F j, Y');
+        $year = date('Y');
+        return "Brand: Sri Shringarr Fashion Studio (https://srishringarr.com)\n"
+            . "Current Date: {$today} (Current Year: {$year} — NEVER reference past years like 2024 as upcoming).\n"
             . "Business Model: Dual E-Commerce — BOTH Rent & Buy luxury Indian Bridal Jewellery, Kundan/Polki/AD Sets, Designer Lehenga Cholis, Evening Gowns, Trail Gowns, and Indo-Western Outfits.\n"
             . "Showroom Location: Shyamkamal Building B, Wing B-1, Flat 104, First Floor, Agarwal Market, Vile Parle East, Mumbai - 400057, India.\n"
             . "Audience: Indian brides, bridesmaids, wedding guests in Mumbai (local rental showroom) & across India (online buy/rent delivery).\n";
