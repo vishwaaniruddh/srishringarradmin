@@ -1001,7 +1001,9 @@ class SeoAgentController extends Controller
         }
 
         $health = $this->model->getCatalogHealthStats();
-        $res = $this->gemini->chatWithDirector($message, $health);
+        $liveCtx = $this->model->getDirectorLiveContext($message);
+        $history = is_array($in['history'] ?? null) ? array_slice($in['history'], -6) : [];
+        $res = $this->gemini->chatWithDirector($message, $health, $liveCtx, $history);
         if (!($res['ok'] ?? false)) {
             $this->logGeminiOperation('director_chat', 'SEO Director', substr($message, 0, 120), $res);
             $this->json(['ok' => false, 'error' => $res['error'] ?? 'Gemini error'], 500);

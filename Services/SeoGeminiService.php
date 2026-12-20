@@ -590,16 +590,39 @@ class SeoGeminiService
         return $this->generate($prompt, true, 0.35, 60, 'smart');
     }
 
-    public function chatWithDirector(string $userMessage, array $healthStats): array
-    {
-        $statsJson = json_encode($healthStats);
+    public function chatWithDirector(
+        string $userMessage,
+        array $healthStats,
+        array $liveDbContext = [],
+        array $history = []
+    ): array {
+        $statsJson = json_encode($healthStats, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $liveDbJson = json_encode($liveDbContext, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $historyText = '';
+        if (!empty($history)) {
+            $hLines = [];
+            foreach ($history as $turn) {
+                if (!is_array($turn)) continue;
+                $role = ($turn['role'] ?? 'user') === 'assistant' ? 'SEO Director' : 'Store Owner';
+                $txt = trim(substr((string)($turn['text'] ?? ''), 0, 600));
+                if ($txt !== '') $hLines[] = "{$role}: {$txt}";
+            }
+            if (!empty($hLines)) {
+                $historyText = "\nRecent Conversation:\n" . implode("\n", $hLines) . "\n";
+            }
+        }
+
         $prompt = $this->brandContext() . "\n"
-            . "You are the dedicated AI SEO Agency Director for Sri Shringarr.\n"
-            . "Live Store SEO Snapshot: {$statsJson}\n\n"
+            . "Platform Architecture: Custom PHP/React e-commerce storefront (https://srishringarr.com) + Custom PHP MVC Admin (/new_admin). It is NOT Shopify, WooCommerce, or WordPress — never mention Shopify/WordPress.\n"
+            . "Admin Controls Available: 'AI SEO Agency Agent' -> Overview, Product Auto-SEO (filters: needs_seo, missing_keywords, missing_images, weak_names, missing_desc, missing_meta), Keyword Researcher, Live Technical Audit, Schema & Google Maps, AI Blog Writer; plus 'Google' menu -> Analytics, Merchant, Console.\n\n"
+            . "CRITICAL DATA ACCESS RULE: You HAVE direct read access to the live store MySQL database via the Live DB Records JSON below. Whenever the owner asks for specific missing-image SKUs, missing-keyword products, draft blogs, pricing, or matching items, print the EXACT SKUs, IDs, types (garments/jewellery), names, and prices directly from the JSON below. NEVER claim you do not have database access.\n\n"
+            . "Live Store SEO Snapshot:\n{$statsJson}\n\n"
+            . "Live DB Records (Exact Products, Gaps, Blogs, Analytics, POS Stock, Config):\n{$liveDbJson}\n"
+            . $historyText . "\n"
             . "Store Owner Question: {$userMessage}\n\n"
-            . "Give clear, simple, step-by-step guidance tailored to Sri Shringarr's Rent + Sell business and Mumbai showroom. "
+            . "Give clear, direct, data-backed guidance citing exact SKUs/IDs/names from the Live DB Records where relevant, tailored to Sri Shringarr's Rent + Buy business and Vile Parle East Mumbai showroom. "
             . "End with a short 'What to do next' 2-step recommendation.";
 
-        return $this->generate($prompt, false, 0.45, 60, 'smart');
+        return $this->generate($prompt, false, 0.35, 60, 'smart');
     }
 }

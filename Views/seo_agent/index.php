@@ -1704,6 +1704,7 @@
             return html;
         }
 
+        const directorHistory = [];
         async function sendChat() {
             const input = document.getElementById('chatInput');
             const msg = input.value.trim();
@@ -1715,7 +1716,9 @@
             const btn = document.getElementById('btnSendChat');
             btn.disabled = true;
             try {
-                const res = await postAction('chat', { message: msg });
+                const res = await postAction('chat', { message: msg, history: directorHistory.slice(-6) });
+                directorHistory.push({ role: 'user', text: msg });
+                directorHistory.push({ role: 'assistant', text: res.reply || '' });
                 box.innerHTML += `<div class="p-3 rounded bg-white border border-slate-200 text-slate-800 mr-8"><div class="text-[11px] font-semibold text-slate-500 mb-1">SEO Director (${escHtml(res.model)})</div><div class="text-xs text-slate-800">${formatDirectorMarkdown(res.reply)}</div></div>`;
             } catch (e) {
                 box.innerHTML += `<div class="p-3 rounded bg-white border border-slate-300 text-slate-700">Error: ${escHtml(e.message)}</div>`;

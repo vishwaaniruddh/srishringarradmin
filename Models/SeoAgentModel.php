@@ -1278,4 +1278,128 @@ class SeoAgentModel
         $xml .= "</urlset>\n";
         return $xml;
     }
+
+    /**
+     * Build live multi-table database context for the AI SEO Agency Director chat
+     * so Gemini can cite exact product SKUs, IDs, names, gaps, draft blogs, and analytics.
+     */
+    public function getDirectorLiveContext(string $userMessage): array
+    {
+        $ctx = [
+            'missing_images_products' => [],
+            'missing_keywords_products' => [],
+            'weak_name_products' => [],
+            'missing_meta_products' => [],
+            'missing_desc_products' => [],
+            'unpublished_blogs' => [],
+            'published_blogs_recent' => [],
+            'saved_keywords_sample' => [],
+            'matched_products' => [],
+            'analytics_30d' => [],
+            'pos_inventory_summary' => [],
+            'reviews_summary' => [],
+            'google_config' => [],
+        ];
+        if (!$this->db) return $ctx;
+
+        $compactRows = static function (array $rows): array {
+            $out = [];
+            foreach ($rows as $r) {
+                $out[] = [
+                    'id' => (int)($r['id'] ?? 0),
+                    'type' => (string)($r['type'] ?? ''),
+                    'sku' => (string)($r['code'] ?? ''),
+                    'name' => (string)($r['name'] ?? ''),
+                    'category' => (string)($r['category_name'] ?? ''),
+                    'rent_price' => $r['rent_price'] ?? '',
+                    'sales_price' => $r['sales_price'] ?? '',
+                    'meta_title' => (string)($r['meta_title'] ?? ''),
+                    'has_keywords' => trim((string)($r['meta_keywords'] ?? '') . (string)($r['ss_seo_keywords'] ?? '')) !== '',
+                ];
+            }
+            return $out;
+        };
+
+        $ctx['missing_images_products']   = $compactRows($this->getProductsNeedingSeo('missing_images', 'all', '', 50));
+        $ctx['missing_keywords_products'] = $compactRows($this->getProductsNeedingSeo('missing_keywords', 'all', '', 50));
+        $ctx['weak_name_products']        = $compactRows($this->getProductsNeedingSeo('weak_names', 'all', '', 25));
+        $ctx['missing_meta_products']     = $compactRows($this->getProductsNeedingSeo('missing_meta', 'all', '', 25));
+        $ctx['missing_desc_products']     = $compactRows($this->getProductsNeedingSeo('missing_desc', 'all', '', 25));
+
+        // Blogs (drafts vs published)
+        $rb1 = @mysqli_query($this->db, "SELECT id, title, link, created_at FROM blogs WHERE IFNULL(isPublished,0) = 0 ORDER BY id DESC LIMIT 30");
+        if ($rb1) {
+            while ($r = mysqli_fetch_assoc($rb1)) {
+                $ctx['unpublished_blogs'][] = ['id' => (int)$r['id'], 'title' => trim((string)$r['title']), 'created_at' => (string)$r['created_at']];
+            }
+        }
+        $rb2 = @mysqli_query($this->db, "SELECT id, title, link, created_at FROM blogs WHERE isPublished = 1 ORDER BY id DESC LIMIT 10");
+        if ($rb2) {
+            while ($r = mysqli_fetch_assoc($rb2)) {
+                $ctx['published_blogs_recent'][] = ['id' => (int)$r['id'], 'title' => trim((string)$r['title']), 'created_at' => (string)$r['created_at']];
+            }
+        }
+
+        // Saved keywords sample
+        $rkw = @mysqli_query($this->db, "SELECT keywordName, keywordFor FROM seokeywords ORDER BY id DESC LIMIT 25");
+        if ($rkw) {
+            while ($r = mysqli_fetch_assoc($rkw)) {
+                $ctx['saved_keywords_sample'][] = $r['keywordName'];
+            }
+        }
+
+        // Analytics 30d + reviews + settings
+        $ra = @mysqli_query($this->db, "SELECT event_type, COUNT(*) AS cnt FROM analytics_events WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY event_type");
+        if ($ra) {
+            while ($r = mysqli_fetch_assoc($ra)) {
+                $ctx['analytics_30d'][$r['event_type']] = (int)$r['cnt'];
+            }
+        }
+
+        $rr = @mysqli_query($this->db, "SELECT COUNT(*) AS total, SUM(CASE WHEN is_approved = 1 THEN 1 ELSE 0 END) AS approved FROM google_reviews");
+        if ($rr && ($row = mysqli_fetch_assoc($rr))) {
+            $ctx['reviews_summary'] = ['total' => (int)$row['total'], 'approved' => (int)($row['approved'] ?? 0)];
+        }
+
+        $rs = @mysqli_query($this->db, "SELECT setting_key, setting_value FROM site_settings WHERE setting_key IN ('ga4_measurement_id','gmc_account_id','gsc_property','gsc_sitemap_url','gmc_last_feed_count')");
+        if ($rs) {
+            while ($r = mysqli_fetch_assoc($rs)) {
+                $ctx['google_config'][$r['setting_key']] = (string)$r['setting_value'];
+            }
+        }
+
+        // POS live stock summary
+        $db3 = Database::getConnection('con3');
+        if ($db3) {
+            $rp = @mysqli_query($db3, "SELECT COUNT(*) AS total_skus, SUM(CASE WHEN CAST(quantity AS DECIMAL(10,2)) > 0 THEN 1 ELSE 0 END) AS in_stock_skus FROM phppos_items");
+            if ($rp && ($row = mysqli_fetch_assoc($rp))) {
+                $ctx['pos_inventory_summary'] = [
+                    'active_pos_skus' => (int)$row['total_skus'],
+                    'in_stock_pos_skus' => (int)($row['in_stock_skus'] ?? 0),
+                ];
+            }
+        }
+
+        // Dynamic SKU / keyword lookup from user's question
+        $stopWords = array_flip(['what','which','where','when','show','list','find','tell','have','with','from','that','this','missing','images','image','keywords','keyword','products','product','mumbai','rental','rentals','rent','please','today','fix','make','should','about','your','store']);
+        $tokens = preg_split('/[^a-zA-Z0-9._-]+/', $userMessage) ?: [];
+        $terms = [];
+        foreach ($tokens as $tok) {
+            $low = strtolower(trim($tok));
+            if (strlen($low) >= 3 && !isset($stopWords[$low])) {
+                $terms[] = $tok;
+            }
+        }
+        $terms = array_values(array_unique(array_slice($terms, 0, 3)));
+        foreach ($terms as $term) {
+            $matches = $compactRows($this->getProductsNeedingSeo('all', 'all', $term, 8));
+            foreach ($matches as $m) {
+                $k = $m['type'] . '#' . $m['id'];
+                $ctx['matched_products'][$k] = $m;
+            }
+        }
+        $ctx['matched_products'] = array_values(array_slice($ctx['matched_products'], 0, 15));
+
+        return $ctx;
+    }
 }
