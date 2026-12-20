@@ -552,7 +552,8 @@
                                             <tr><td colspan="8" class="text-center text-slate-500 py-8">No products matched this filter. Switch filter to "Needs SEO (All Gaps)" or "All Products" and click Filter.</td></tr>
                                         <?php else: ?>
                                             <?php foreach ($products as $pIdx => $p): ?>
-                                                <?php $isRowOpt = !empty(trim((string)($p['meta_title'] ?? ''))) && !empty(trim((string)($p['meta_description'] ?? ''))) && mb_strlen(trim(strip_tags((string)($p['description'] ?? '')))) >= 40; ?>
+                                                <?php $hasRowKw = !empty(trim((string)($p['meta_keywords'] ?? ''))) || !empty(trim((string)($p['ss_seo_keywords'] ?? ''))); ?>
+                                                <?php $isRowOpt = !empty(trim((string)($p['meta_title'] ?? ''))) && !empty(trim((string)($p['meta_description'] ?? ''))) && $hasRowKw && mb_strlen(trim(strip_tags((string)($p['description'] ?? '')))) >= 40; ?>
                                                 <tr data-id="<?php echo (int)$p['id']; ?>" data-type="<?php echo htmlspecialchars($p['type']); ?>" data-code="<?php echo htmlspecialchars($p['code']); ?>" data-status="<?php echo $isRowOpt ? 'done' : 'pending'; ?>">
                                                     <td class="text-xs font-mono text-slate-500"><?php echo $pIdx + 1; ?></td>
                                                     <td>
@@ -1294,7 +1295,8 @@
             });
             const tbody = document.getElementById('prodTableBody');
             tbody.innerHTML = (res.products || []).map((p, idx) => {
-                const isOpt = Boolean((p.meta_title || '').trim() && (p.meta_description || '').trim() && String(p.description || '').replace(/<[^>]+>/g, '').trim().length >= 40);
+                const hasKw = Boolean((p.meta_keywords || '').trim() || (p.ss_seo_keywords || '').trim());
+                const isOpt = Boolean((p.meta_title || '').trim() && (p.meta_description || '').trim() && hasKw && String(p.description || '').replace(/<[^>]+>/g, '').trim().length >= 40);
                 const statusBadge = isOpt
                     ? '<span class="shadcn-badge"><span class="status-dot status-dot-ok"></span>Done</span>'
                     : '<span class="shadcn-badge text-slate-500"><span class="status-dot status-dot-muted"></span>Pending</span>';
@@ -1464,6 +1466,9 @@
                         pendingRows = Array.from(document.querySelectorAll('#prodTableBody tr[data-id][data-status="pending"]'));
                         if (!reloaded.length || pendingRows.length === 0) {
                             logEl.textContent += `All matching SKUs in "${filter}" are complete!\n`;
+                            progBar.style.width = '100%';
+                            progPct.textContent = '100%';
+                            progText.textContent = `Complete! Saved ${totalSaved} SKU(s). Remaining in DB: 0`;
                             break;
                         }
                     }
