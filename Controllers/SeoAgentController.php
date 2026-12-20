@@ -13,13 +13,15 @@ class SeoAgentController extends Controller
 
     public function __construct()
     {
-        // Release PHP's exclusive session file lock immediately so parallel Gemini
-        // SEO batches never freeze or block other /new_admin tabs and requests.
+        $this->model = new SeoAgentModel();
+        $this->gemini = new SeoGeminiService();
+    }
+
+    private function releaseSessionLock(): void
+    {
         if (session_status() === PHP_SESSION_ACTIVE) {
             @session_write_close();
         }
-        $this->model = new SeoAgentModel();
-        $this->gemini = new SeoGeminiService();
     }
 
     private function getJsonInput(): array
@@ -168,6 +170,7 @@ class SeoAgentController extends Controller
 
     public function fetchProducts(): void
     {
+        $this->releaseSessionLock();
         $in = $this->getJsonInput();
         $filter = (string)($in['filter'] ?? $_GET['filter'] ?? 'needs_seo');
         $type = (string)($in['type'] ?? $_GET['type'] ?? 'all');
@@ -185,6 +188,7 @@ class SeoAgentController extends Controller
 
     public function optimizeProduct(): void
     {
+        $this->releaseSessionLock();
         $in = $this->getJsonInput();
         $id = (int)($in['id'] ?? 0);
         $type = (($in['type'] ?? '') === 'garments') ? 'garments' : 'jewellery';
@@ -268,6 +272,7 @@ class SeoAgentController extends Controller
 
     public function optimizeBatch(): void
     {
+        $this->releaseSessionLock();
         @set_time_limit(120);
         $in = $this->getJsonInput();
         $filter = (string)($in['filter'] ?? 'needs_seo');
