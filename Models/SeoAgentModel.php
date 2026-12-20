@@ -633,9 +633,20 @@ class SeoAgentModel
         return $total;
     }
 
+    private function ensureUtf8mb4KeywordsTable(): void
+    {
+        if (!$this->db) return;
+        $chk = @mysqli_query($this->db, "SELECT CHARACTER_SET_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'seokeywords' AND COLUMN_NAME = 'keywordName' LIMIT 1");
+        if ($chk && ($row = mysqli_fetch_row($chk)) && strtolower((string)$row[0]) !== 'utf8mb4') {
+            @mysqli_query($this->db, "ALTER TABLE seokeywords CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        }
+    }
+
     public function saveKeywordsBatch(array $keywords, string $keywordFor = 'both'): array
     {
         if (!$this->db || empty($keywords)) return ['count' => 0, 'saved_keywords' => []];
+        $this->ensureUtf8mb4KeywordsTable();
+        @mysqli_set_charset($this->db, 'utf8mb4');
         $savedList = [];
         $now = date('Y-m-d H:i:s');
         $forVal = substr($keywordFor, 0, 10);
@@ -644,7 +655,7 @@ class SeoAgentModel
         $insStmt = mysqli_prepare($this->db, "INSERT INTO seokeywords (keywordName, keywordFor, status, created_at) VALUES (?, ?, 1, ?)");
 
         foreach ($keywords as $kw) {
-            $kwClean = substr(trim((string)$kw), 0, 300);
+            $kwClean = mb_substr(trim((string)$kw), 0, 300, 'UTF-8');
             if ($kwClean === '') continue;
 
             mysqli_stmt_bind_param($chkStmt, "s", $kwClean);
@@ -660,6 +671,57 @@ class SeoAgentModel
         if ($chkStmt) mysqli_stmt_close($chkStmt);
         if ($insStmt) mysqli_stmt_close($insStmt);
         return ['count' => count($savedList), 'saved_keywords' => $savedList];
+    }
+
+    public function saveProductKeywordsOnly(int $id, string $type, string $keywordsCsv, string $focusKw = ''): bool
+    {
+        if (!$this->db || $id <= 0 || trim($keywordsCsv) === '') return false;
+        @mysqli_set_charset($this->db, 'utf8mb4');
+        $existing = $this->getProductForSeo($id, $type);
+        if (!$existing) return false;
+
+        $kwUtf8 = trim($keywordsCsv);
+        $focusClean = mb_substr(trim($focusKw), 0, 255, 'UTF-8');
+
+        // `product` legacy table is latin1; filter out non-Latin1 bytes when writing legacy columns while keeping full UTF-8 in `seo_meta`
+        $kwForLegacy = ($type === 'garments')
+            ? mb_substr($kwUtf8, 0, 1000, 'UTF-8')
+            : trim((string)preg_replace('/[^\x20-\x7E]+/', '', $kwUtf8));
+        $kwForLegacy = trim((string)preg_replace('/(,\s*)+/', ', ', trim($kwForLegacy, ', ')));
+        if ($kwForLegacy === '' && $focusClean !== '') {
+            $kwForLegacy = trim((string)preg_replace('/[^\x20-\x7E]+/', '', $focusClean));
+        }
+
+        $ok = true;
+        if ($kwForLegacy !== '') {
+            if ($type === 'garments') {
+                $stmt = mysqli_prepare($this->db, "UPDATE garment_product SET meta_keywords = ?, ss_seo_keywords = ? WHERE gproduct_id = ?");
+            } else {
+                $stmt = mysqli_prepare($this->db, "UPDATE product SET meta_keywords = ?, ss_seo_keywords = ? WHERE product_id = ?");
+            }
+            if ($stmt) {
+                mysqli_stmt_bind_param($stmt, "ssi", $kwForLegacy, $kwForLegacy, $id);
+                $ok = @mysqli_stmt_execute($stmt);
+                mysqli_stmt_close($stmt);
+            }
+        }
+
+        $pageType = ($type === 'garments') ? 'garment' : 'product';
+        $slugName = (string)($existing['name'] ?? '');
+        $slug = strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '-', $slugName), '-')) . '-' . $id;
+        $metaTitle = (string)($existing['meta_title'] ?? '');
+        $metaDesc = (string)($existing['meta_description'] ?? '');
+        $score = 90;
+        $metaStmt = mysqli_prepare($this->db, "INSERT INTO seo_meta (page_type, entity_id, url_slug, meta_title, meta_description, meta_keywords, focus_keyword, seo_score)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE meta_keywords = VALUES(meta_keywords), focus_keyword = IF(VALUES(focus_keyword) <> '', VALUES(focus_keyword), focus_keyword)");
+        if ($metaStmt) {
+            mysqli_stmt_bind_param($metaStmt, "sisssssi", $pageType, $id, $slug, $metaTitle, $metaDesc, $kwUtf8, $focusClean, $score);
+            @mysqli_stmt_execute($metaStmt);
+            mysqli_stmt_close($metaStmt);
+        }
+
+        return $ok;
     }
 
     public function getSavedKeywords(int $limit = 60): array
@@ -713,11 +775,41 @@ class SeoAgentModel
     public function getCategoriesList(): array
     {
         if (!$this->db) return [];
-        $res = @mysqli_query($this->db, "SELECT id, name, parent_type, legacy_id FROM categories ORDER BY parent_type ASC, name ASC");
+        $seen = [];
         $rows = [];
+        $addRow = static function (string $name, string $parentType) use (&$seen, &$rows): void {
+            $clean = trim($name);
+            if ($clean === '') return;
+            $key = strtolower(preg_replace('/\s+/', ' ', $clean));
+            if (isset($seen[$key])) return;
+            $seen[$key] = true;
+            $rows[] = ['name' => $clean, 'parent_type' => $parentType];
+        };
+
+        $res = @mysqli_query($this->db, "SELECT name, parent_type FROM categories ORDER BY parent_type ASC, name ASC");
         if ($res) {
-            while ($r = mysqli_fetch_assoc($res)) $rows[] = $r;
+            while ($r = mysqli_fetch_assoc($res)) {
+                $addRow((string)$r['name'], (string)$r['parent_type']);
+            }
         }
+        $rSub = @mysqli_query($this->db, "SELECT categories_name AS name FROM jewel_subcat ORDER BY categories_name ASC");
+        if ($rSub) {
+            while ($r = mysqli_fetch_assoc($rSub)) {
+                $addRow(ucwords(strtolower((string)$r['name'])), 'jewellery');
+            }
+        }
+        $rGar = @mysqli_query($this->db, "SELECT name FROM garments ORDER BY name ASC");
+        if ($rGar) {
+            while ($r = mysqli_fetch_assoc($rGar)) {
+                $addRow(ucwords(strtolower((string)$r['name'])), 'outfit');
+            }
+        }
+
+        foreach (['Kundan Necklace Sets', 'American Diamond Necklace Sets', 'Vilandi & Polki Sets', 'Antique Gold Jewellery', 'South Indian Temple Jewellery'] as $subCol) {
+            $addRow($subCol, 'jewellery');
+        }
+
+        usort($rows, static fn($a, $b) => [$a['parent_type'], $a['name']] <=> [$b['parent_type'], $b['name']]);
         return $rows;
     }
 

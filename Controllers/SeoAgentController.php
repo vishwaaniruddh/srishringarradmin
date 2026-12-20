@@ -403,35 +403,80 @@ class SeoAgentController extends Controller
     public function generateKeywords(): void
     {
         $in = $this->getJsonInput();
+        $scope = trim((string)($in['scope'] ?? 'category'));
         $topic = trim((string)($in['topic'] ?? 'Bridal Lehenga & Jewellery'));
         $intent = (string)($in['intent'] ?? 'both');
         $city = trim((string)($in['city'] ?? 'Mumbai'));
+        $langMode = trim((string)($in['language'] ?? 'en_hinglish'));
         $saveToDb = !empty($in['save_to_db']);
+        $saveToProduct = !empty($in['save_to_product']);
+        $productId = (int)($in['product_id'] ?? 0);
+        $productType = (string)($in['product_type'] ?? 'jewellery');
 
-        $res = $this->gemini->generateKeywordStrategy($topic, $intent, $city);
+        $product = null;
+        if ($scope === 'product' && $productId > 0) {
+            $product = $this->model->getProductForSeo($productId, $productType);
+            if ($product && !empty($product['name'])) {
+                $topic = (string)$product['name'];
+            }
+        }
+
+        $res = $this->gemini->generateKeywordStrategy($topic, $intent, $city, $langMode, $scope, $product);
         if (!($res['ok'] ?? false)) {
             $this->logGeminiOperation('keyword_research', $topic, 'Keyword research failed', $res);
             $this->json(['ok' => false, 'error' => $res['error'] ?? 'Gemini error'], 500);
         }
 
-        $savedResult = ['count' => 0, 'saved_keywords' => []];
-        if ($saveToDb && !empty($res['data']['flat_keywords']) && is_array($res['data']['flat_keywords'])) {
-            $savedResult = $this->model->saveKeywordsBatch($res['data']['flat_keywords'], $intent);
+        $flat = [];
+        if (!empty($res['data']['flat_keywords']) && is_array($res['data']['flat_keywords'])) {
+            $flat = $res['data']['flat_keywords'];
         }
+        if (!empty($res['data']['multilingual_keywords']) && is_array($res['data']['multilingual_keywords'])) {
+            foreach ($res['data']['multilingual_keywords'] as $mk) {
+                $kw = trim((string)($mk['keyword'] ?? ''));
+                if ($kw !== '' && !in_array($kw, $flat, true)) $flat[] = $kw;
+                $tr = trim((string)($mk['transliteration'] ?? ''));
+                if ($tr !== '' && !in_array($tr, $flat, true)) $flat[] = $tr;
+            }
+        }
+
+        $savedResult = ['count' => 0, 'saved_keywords' => []];
+        if ($saveToDb && !empty($flat)) {
+            $savedResult = $this->model->saveKeywordsBatch($flat, $intent);
+        }
+
+        $savedToProduct = false;
+        if ($scope === 'product' && $saveToProduct && $productId > 0 && !empty($flat)) {
+            $focusKw = (string)($res['data']['rental_keywords'][0]['keyword'] ?? $flat[0] ?? '');
+            $savedToProduct = $this->model->saveProductKeywordsOnly(
+                $productId,
+                $productType,
+                implode(', ', array_slice($flat, 0, 18)),
+                $focusKw
+            );
+        }
+
+        $tables = trim(implode(', ', array_filter([
+            $savedResult['count'] > 0 ? 'seokeywords' : '',
+            $savedToProduct ? ($productType === 'garments' ? 'garment_product, seo_meta' : 'product, seo_meta') : '',
+        ])));
 
         $this->logGeminiOperation(
             'keyword_research',
             $topic,
-            "Generated 3-bucket strategy ({$intent}, {$city})" . ($savedResult['count'] > 0 ? ", saved {$savedResult['count']} keywords" : ''),
+            "Generated {$scope} strategy ({$intent}, {$city}, {$langMode})"
+                . ($savedResult['count'] > 0 ? ", saved {$savedResult['count']} keywords" : '')
+                . ($savedToProduct ? " + updated product #{$productId}" : ''),
             $res,
             $savedResult['count'] > 0 ? $savedResult['saved_keywords'] : null,
-            $savedResult['count'] > 0 ? 'seokeywords' : ''
+            $tables
         );
 
         $this->json([
             'ok' => true,
             'strategy' => $res['data'],
             'saved_count' => $savedResult['count'],
+            'saved_to_product' => $savedToProduct,
             'model' => $res['model'],
             'used_fallback' => $res['used_fallback'] ?? false,
             'tokens' => $res['tokens'],
@@ -444,9 +489,10 @@ class SeoAgentController extends Controller
         $category = trim((string)($in['category'] ?? 'Lehenga Choli'));
         $type = trim((string)($in['type'] ?? 'outfit'));
         $city = trim((string)($in['city'] ?? 'Mumbai'));
+        $langMode = trim((string)($in['language'] ?? 'en_hinglish'));
         $saveToDb = !empty($in['save_to_db']);
 
-        $res = $this->gemini->generateCategorySeoPackage($category, $type, $city);
+        $res = $this->gemini->generateCategorySeoPackage($category, $type, $city, $langMode);
         if (!($res['ok'] ?? false)) {
             $this->logGeminiOperation('category_seo', $category, 'Category SEO failed', $res);
             $this->json(['ok' => false, 'error' => $res['error'] ?? 'Gemini error'], 500);

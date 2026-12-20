@@ -652,13 +652,17 @@
                         <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
                             <div class="shadcn-card">
                                 <div class="shadcn-card-header">
-                                    <h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">3-Bucket Keyword Researcher (Rent / Buy / Guides)</h2>
+                                    <h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">Keyword Researcher (Product / Category / Multi-Language)</h2>
                                 </div>
                                 <div class="shadcn-card-body space-y-3">
                                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                                        <div class="sm:col-span-2">
-                                            <label class="block text-xs font-medium text-slate-700 mb-1">Topic / Collection</label>
-                                            <input type="text" id="kwTopic" class="shadcn-input" value="Bridal Lehenga &amp; Kundan Jewellery">
+                                        <div>
+                                            <label class="block text-xs font-medium text-slate-700 mb-1">Research By</label>
+                                            <select id="kwScope" class="shadcn-select">
+                                                <option value="category">Category-wise</option>
+                                                <option value="product">Product-wise (SKU)</option>
+                                                <option value="custom">Custom Topic</option>
+                                            </select>
                                         </div>
                                         <div>
                                             <label class="block text-xs font-medium text-slate-700 mb-1">Intent</label>
@@ -668,9 +672,59 @@
                                                 <option value="sell">Buy Only</option>
                                             </select>
                                         </div>
+                                        <div>
+                                            <label class="block text-xs font-medium text-slate-700 mb-1">Search Languages</label>
+                                            <select id="kwLang" class="shadcn-select">
+                                                <option value="en_hinglish">English + Hinglish</option>
+                                                <option value="all_indian">All Indian (EN+HI+MR+GU)</option>
+                                                <option value="en_hindi">English + Hindi</option>
+                                                <option value="en_marathi">English + Marathi</option>
+                                                <option value="en_gujarati">English + Gujarati</option>
+                                                <option value="en_only">English Only</option>
+                                            </select>
+                                        </div>
                                     </div>
-                                    <div class="flex items-center justify-between gap-3">
-                                        <input type="text" id="kwCity" class="shadcn-input" style="max-width:200px;" value="Mumbai" placeholder="City">
+
+                                    <!-- Category-wise selector -->
+                                    <div id="kwScopeCategoryWrap">
+                                        <label class="block text-xs font-medium text-slate-700 mb-1">Select Category</label>
+                                        <select id="kwCategorySel" class="shadcn-select">
+                                            <?php foreach ($categories as $c): ?>
+                                                <option value="<?php echo htmlspecialchars($c['name']); ?>" <?php echo stripos($c['name'], 'Lehenga') !== false ? 'selected' : ''; ?>>
+                                                    <?php echo htmlspecialchars($c['name'] . ' (' . ($c['parent_type'] === 'outfit' ? 'Outfit' : 'Jewellery') . ')'); ?>
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+
+                                    <!-- Product-wise selector -->
+                                    <div id="kwScopeProductWrap" class="hidden space-y-2">
+                                        <label class="block text-xs font-medium text-slate-700">Find Product (by SKU or Name)</label>
+                                        <div class="flex gap-2">
+                                            <input type="text" id="kwProdSearch" class="shadcn-input" placeholder="e.g. FM5476, Kundan, Bangles...">
+                                            <button type="button" id="btnKwFindProduct" class="shadcn-btn">Find</button>
+                                        </div>
+                                        <select id="kwProdSelect" class="shadcn-select">
+                                            <?php foreach (array_slice($products, 0, 30) as $p): ?>
+                                                <option value="<?php echo htmlspecialchars($p['type'] . '#' . (int)$p['id']); ?>">
+                                                    <?php echo htmlspecialchars('[' . ($p['code'] ?: '#' . $p['id']) . '] ' . mb_substr($p['name'], 0, 65) . ' (' . $p['type'] . ')'); ?>
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <label class="inline-flex items-center gap-2 text-xs text-slate-700">
+                                            <input type="checkbox" id="kwSaveToProduct" checked>
+                                            <span>Save generated keywords directly to this Product (`meta_keywords` + `seo_meta`)</span>
+                                        </label>
+                                    </div>
+
+                                    <!-- Custom topic input -->
+                                    <div id="kwScopeCustomWrap" class="hidden">
+                                        <label class="block text-xs font-medium text-slate-700 mb-1">Custom Topic / Occasion</label>
+                                        <input type="text" id="kwTopic" class="shadcn-input" value="Bridal Lehenga &amp; Kundan Jewellery">
+                                    </div>
+
+                                    <div class="flex flex-wrap items-center justify-between gap-3">
+                                        <input type="text" id="kwCity" class="shadcn-input" style="max-width:170px;" value="Mumbai" placeholder="City">
                                         <label class="inline-flex items-center gap-2 text-xs text-slate-600">
                                             <input type="checkbox" id="kwSaveDb" checked>
                                             <span>Save to `seokeywords`</span>
@@ -688,15 +742,16 @@
                                 <div class="shadcn-card-body space-y-3">
                                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                                         <div class="sm:col-span-2">
-                                            <label class="block text-xs font-medium text-slate-700 mb-1">Category or Page</label>
-                                            <input type="text" id="catSeoName" class="shadcn-input" list="catSuggestions" value="Lehenga Choli">
-                                            <datalist id="catSuggestions">
+                                            <label class="block text-xs font-medium text-slate-700 mb-1">Category or Collection Page</label>
+                                            <select id="catSeoSelect" class="shadcn-select">
                                                 <?php foreach ($categories as $c): ?>
-                                                    <option value="<?php echo htmlspecialchars($c['name']); ?>">
+                                                    <option value="<?php echo htmlspecialchars($c['name']); ?>" data-type="<?php echo htmlspecialchars($c['parent_type'] === 'outfit' ? 'outfit' : 'jewellery'); ?>" <?php echo stripos($c['name'], 'Lehenga') !== false ? 'selected' : ''; ?>>
+                                                        <?php echo htmlspecialchars($c['name'] . ' — ' . ($c['parent_type'] === 'outfit' ? 'Outfit' : 'Jewellery')); ?>
+                                                    </option>
                                                 <?php endforeach; ?>
-                                                <option value="Bridal Lehenga on Rent in Mumbai">
-                                                <option value="Kundan Jewellery on Rent in Vile Parle">
-                                            </datalist>
+                                                <option value="__custom__" data-type="outfit">Custom Page / Local Landing Keyword...</option>
+                                            </select>
+                                            <input type="text" id="catSeoCustomInput" class="shadcn-input hidden mt-2" placeholder="e.g. Bridal Lehenga on Rent in Vile Parle Mumbai">
                                         </div>
                                         <div>
                                             <label class="block text-xs font-medium text-slate-700 mb-1">Type</label>
@@ -706,8 +761,24 @@
                                             </select>
                                         </div>
                                     </div>
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                        <div>
+                                            <label class="block text-xs font-medium text-slate-700 mb-1">Target City</label>
+                                            <input type="text" id="catSeoCity" class="shadcn-input" value="Mumbai">
+                                        </div>
+                                        <div>
+                                            <label class="block text-xs font-medium text-slate-700 mb-1">Search Languages</label>
+                                            <select id="catSeoLang" class="shadcn-select">
+                                                <option value="en_hinglish">English + Hinglish</option>
+                                                <option value="all_indian">All Indian (EN+HI+MR+GU)</option>
+                                                <option value="en_hindi">English + Hindi</option>
+                                                <option value="en_marathi">English + Marathi</option>
+                                                <option value="en_gujarati">English + Gujarati</option>
+                                                <option value="en_only">English Only</option>
+                                            </select>
+                                        </div>
+                                    </div>
                                     <div class="flex items-center justify-between gap-3">
-                                        <input type="text" id="catSeoCity" class="shadcn-input" style="max-width:200px;" value="Mumbai">
                                         <label class="inline-flex items-center gap-2 text-xs text-slate-600">
                                             <input type="checkbox" id="catSaveMeta" checked>
                                             <span>Save to `seo_meta`</span>
@@ -1522,27 +1593,82 @@
             });
         });
 
-        // 4. Keyword Researcher
+        // 4. Keyword Researcher (Category / Product / Custom + Multilingual)
+        const kwScopeEl = document.getElementById('kwScope');
+        const syncKwScope = () => {
+            const s = kwScopeEl.value;
+            document.getElementById('kwScopeCategoryWrap').classList.toggle('hidden', s !== 'category');
+            document.getElementById('kwScopeProductWrap').classList.toggle('hidden', s !== 'product');
+            document.getElementById('kwScopeCustomWrap').classList.toggle('hidden', s !== 'custom');
+        };
+        kwScopeEl.addEventListener('change', syncKwScope);
+
+        const loadKwProducts = async () => {
+            const btn = document.getElementById('btnKwFindProduct');
+            const orig = btn.textContent; btn.disabled = true; btn.textContent = '...';
+            try {
+                const res = await postAction('fetchProducts', {
+                    filter: 'all',
+                    type: 'all',
+                    search: document.getElementById('kwProdSearch').value.trim(),
+                    limit: 40
+                });
+                const sel = document.getElementById('kwProdSelect');
+                const list = res.products || [];
+                if (list.length === 0) {
+                    sel.innerHTML = '<option value="">No matching products found</option>';
+                } else {
+                    sel.innerHTML = list.map(p => `<option value="${escHtml(p.type)}#${p.id}">[${escHtml(p.code || '#' + p.id)}] ${escHtml((p.name || '').slice(0, 65))} (${escHtml(p.type)})</option>`).join('');
+                }
+            } catch (e) { alert(e.message); }
+            finally { btn.disabled = false; btn.textContent = orig; }
+        };
+        document.getElementById('btnKwFindProduct').addEventListener('click', loadKwProducts);
+        document.getElementById('kwProdSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); loadKwProducts(); } });
+
         document.getElementById('btnGenKeywords').addEventListener('click', async function() {
             const orig = this.textContent; this.disabled = true; this.textContent = 'Researching...';
             try {
+                const scope = kwScopeEl.value;
+                let topic = document.getElementById('kwTopic').value;
+                let productId = 0;
+                let productType = 'jewellery';
+                if (scope === 'category') {
+                    topic = document.getElementById('kwCategorySel').value;
+                } else if (scope === 'product') {
+                    const val = document.getElementById('kwProdSelect').value;
+                    if (!val || !val.includes('#')) throw new Error('Please find and select a product first.');
+                    const parts = val.split('#');
+                    productType = parts[0];
+                    productId = parseInt(parts[1], 10) || 0;
+                }
+
                 const res = await postAction('generateKeywords', {
-                    topic: document.getElementById('kwTopic').value,
+                    scope,
+                    topic,
+                    product_id: productId,
+                    product_type: productType,
                     intent: document.getElementById('kwIntent').value,
                     city: document.getElementById('kwCity').value,
-                    save_to_db: document.getElementById('kwSaveDb').checked
+                    language: document.getElementById('kwLang').value,
+                    save_to_db: document.getElementById('kwSaveDb').checked,
+                    save_to_product: document.getElementById('kwSaveToProduct').checked
                 });
                 const st = res.strategy || {};
-                const renderBucket = (title, items) => `
-                    <div class="p-3 rounded border border-slate-200 bg-slate-50">
-                        <div class="font-semibold text-slate-900 mb-1.5">${title}</div>
-                        <ul class="space-y-1">${(items || []).map(k => `<li class="flex justify-between gap-2"><span>${escHtml(k.keyword)}</span><span class="text-slate-500">${escHtml(k.priority || '')}</span></li>`).join('')}</ul>
-                    </div>
-                `;
+                const renderBucket = (title, items) => {
+                    if (!items || !items.length) return '';
+                    return `
+                        <div class="p-3 rounded border border-slate-200 bg-slate-50">
+                            <div class="font-semibold text-slate-900 mb-1.5">${title}</div>
+                            <ul class="space-y-1">${items.map(k => `<li class="flex justify-between gap-2"><span>${escHtml(k.keyword)}${k.transliteration ? ` <span class="text-slate-400">(${escHtml(k.transliteration)})</span>` : ''}</span><span class="text-slate-500 shrink-0">${escHtml(k.language || k.priority || '')}</span></li>`).join('')}</ul>
+                        </div>
+                    `;
+                };
                 document.getElementById('kwResultBox').innerHTML = `
-                    <div class="p-2.5 rounded border border-slate-200 bg-white text-slate-700">${escHtml(st.summary)} <span class="shadcn-badge ml-1">${escHtml(res.model)}${res.used_fallback ? ' fallback' : ''}</span>${res.saved_count ? ` <strong>(Saved ${res.saved_count} new keywords to DB)</strong>` : ''}</div>
+                    <div class="p-2.5 rounded border border-slate-200 bg-white text-slate-700">${escHtml(st.summary)} <span class="shadcn-badge ml-1">${escHtml(res.model)}${res.used_fallback ? ' fallback' : ''}</span>${res.saved_count ? ` <strong>(Saved ${res.saved_count} to seokeywords)</strong>` : ''}${res.saved_to_product ? ' <strong>(Saved to Product!)</strong>' : ''}</div>
                     ${renderBucket('Local Rental Keywords', st.rental_keywords)}
                     ${renderBucket('Purchase Keywords', st.purchase_keywords)}
+                    ${renderBucket('Multilingual & Regional Search Terms', st.multilingual_keywords)}
                     ${renderBucket('Blog / Guide Keywords', st.informational_keywords)}
                 `;
             } catch (e) { alert(e.message); }
@@ -1550,13 +1676,27 @@
         });
 
         // 5. Category SEO
+        const catSeoSel = document.getElementById('catSeoSelect');
+        const catSeoCustom = document.getElementById('catSeoCustomInput');
+        catSeoSel.addEventListener('change', () => {
+            const opt = catSeoSel.options[catSeoSel.selectedIndex];
+            const isCustom = (catSeoSel.value === '__custom__');
+            catSeoCustom.classList.toggle('hidden', !isCustom);
+            if (!isCustom && opt && opt.dataset.type) {
+                document.getElementById('catSeoType').value = opt.dataset.type;
+            }
+        });
+
         document.getElementById('btnGenCatSeo').addEventListener('click', async function() {
             const orig = this.textContent; this.disabled = true; this.textContent = 'Generating...';
             try {
+                const catVal = (catSeoSel.value === '__custom__') ? catSeoCustom.value.trim() : catSeoSel.value;
+                if (!catVal) throw new Error('Please choose a category or enter a page title.');
                 const res = await postAction('generateCategorySeo', {
-                    category: document.getElementById('catSeoName').value,
+                    category: catVal,
                     type: document.getElementById('catSeoType').value,
                     city: document.getElementById('catSeoCity').value,
+                    language: document.getElementById('catSeoLang').value,
                     save_to_db: document.getElementById('catSaveMeta').checked
                 });
                 const d = res.package || {};
@@ -1566,6 +1706,7 @@
                         <div><strong>H1:</strong> ${escHtml(d.h1)}</div>
                         <div><strong>Meta Title:</strong> ${escHtml(d.meta_title)}</div>
                         <div><strong>Meta Desc:</strong> ${escHtml(d.meta_description)}</div>
+                        <div><strong>Keywords:</strong> <span class="text-slate-600">${escHtml(d.meta_keywords || '')}</span></div>
                     </div>
                     <div class="p-3 rounded border border-slate-200 bg-white prose max-w-none">${d.intro_copy_html || ''}</div>
                     <div class="p-3 rounded border border-slate-200 bg-slate-50 space-y-1">

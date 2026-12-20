@@ -293,38 +293,72 @@ class SeoGeminiService
         return $this->generate($prompt, true, 0.35, 75, 'fast');
     }
 
-    public function generateKeywordStrategy(string $topic, string $intent = 'both', string $city = 'Mumbai'): array
+    private function languageInstruction(string $langMode): string
     {
+        return match ($langMode) {
+            'all_indian' => 'Include BOTH English search terms AND high-volume Indian wedding queries in Hinglish (Romanized Hindi e.g. "shadi ka lehenga rent mumbai", "dulhan jewellery kiraye par"), Hindi Devanagari ("शादी का लहंगा किराए पर मुंबई", "दुल्हन ज्वेलरी"), Marathi ("नवरीचा लेहेंगा भाड्याने मुंबई", "lagnasathi dagine rent"), and Gujarati ("લગ્ન માટે ચણિયા ચોळी ભાડે", "bridal chaniya choli rent mumbai").',
+            'en_hindi' => 'Include BOTH English search terms AND Hindi Google search queries in BOTH Romanized Hinglish (e.g. "shadi ka lehenga kiraye par mumbai", "dulhan set rent") AND Devanagari script (e.g. "शादी का लहंगा किराए पर", "दुल्हन गहने किराए पर").',
+            'en_marathi' => 'Include BOTH English search terms AND Marathi Mumbai-local Google search queries in BOTH Romanized Marathi (e.g. "lagnasathi lehenga bhadyane mumbai", "navriche dagine rent vile parle") AND Devanagari script (e.g. "नवरीचा लेहेंगा भाड्याने मुंबई", "लग्नाचे दागिने भाड्याने").',
+            'en_gujarati' => 'Include BOTH English search terms AND Gujarati wedding Google search queries in BOTH Romanized Gujarati (e.g. "lagna mate chaniya choli rent mumbai", "bridal jewellery bhade") AND Gujarati script (e.g. "લગ્ન માટે ચણિયા ચોळी ભાડે", "બ્રાઇડલ જ્વેલરી ભાડે").',
+            'en_hinglish' => 'Include BOTH English search terms AND everyday Hinglish / Romanized Indian wedding queries people type on Google India (e.g. "shadi ka lehenga rent mumbai", "dulhan jewellery kiraye par", "sangeet outfit bhade pe", "lagnasathi lehenga").',
+            default => 'Focus on natural, high-intent English wedding & fashion Google searches.',
+        };
+    }
+
+    public function generateKeywordStrategy(
+        string $topic,
+        string $intent = 'both',
+        string $city = 'Mumbai',
+        string $langMode = 'en_hinglish',
+        string $scope = 'category',
+        ?array $product = null
+    ): array {
+        $langNote = $this->languageInstruction($langMode);
+        $targetBlock = "- Research Scope: {$scope}\n- Topic / Category: {$topic}\n";
+        if ($scope === 'product' && !empty($product)) {
+            $targetBlock .= "- Target Product ID: " . ($product['id'] ?? '') . " (" . ($product['type'] ?? '') . ")\n"
+                . "- Product SKU: " . ($product['code'] ?? '') . "\n"
+                . "- Product Name: " . ($product['name'] ?? '') . "\n"
+                . "- Category: " . ($product['category_name'] ?? '') . "\n"
+                . "- Rent INR: " . ($product['rent_price'] ?? '') . " | Buy INR: " . ($product['sales_price'] ?? '') . "\n"
+                . "- Colors: " . ($product['brand_color'] ?? '') . "\n"
+                . "- Snippet: " . mb_substr(strip_tags((string)($product['description'] ?? '')), 0, 220) . "\n";
+        }
+
         $prompt = $this->brandContext() . "\n"
-            . "Act as an SEO Keyword Strategist. Create a practical, easy-to-understand keyword research plan for:\n"
-            . "- Topic / Category: {$topic}\n"
+            . "Act as a Multilingual Indian E-Commerce SEO Keyword Strategist. Create a practical, high-converting Google Search keyword plan for:\n"
+            . $targetBlock
             . "- Target Intent: {$intent} (rent, sell, or both)\n"
-            . "- Primary City for Local SEO: {$city}\n\n"
+            . "- Primary City for Local SEO: {$city}\n"
+            . "- Language & Script Target: {$langNote}\n\n"
             . "Return ONLY valid JSON with these exact keys:\n"
             . "{\n"
-            . "  \"summary\": \"2-3 sentence plain-English strategic takeaway for the store owner\",\n"
-            . "  \"rental_keywords\": [{\"keyword\": \"...\", \"intent\": \"Local Rental\", \"priority\": \"High\", \"target_page\": \"Category / Location Page\"}],\n"
-            . "  \"purchase_keywords\": [{\"keyword\": \"...\", \"intent\": \"Transactional Buy\", \"priority\": \"High\", \"target_page\": \"Category / Product Page\"}],\n"
+            . "  \"summary\": \"2-3 sentence plain-English strategic takeaway explaining how these keywords help rank on Google for {$city} and multi-language searches\",\n"
+            . "  \"rental_keywords\": [{\"keyword\": \"...\", \"intent\": \"Local Rental\", \"priority\": \"High\", \"target_page\": \"Product / Category Page\"}],\n"
+            . "  \"purchase_keywords\": [{\"keyword\": \"...\", \"intent\": \"Transactional Buy\", \"priority\": \"High\", \"target_page\": \"Product / Category Page\"}],\n"
             . "  \"informational_keywords\": [{\"keyword\": \"...\", \"intent\": \"Blog / Guide\", \"priority\": \"Medium\", \"target_page\": \"Blog Article\"}],\n"
+            . "  \"multilingual_keywords\": [{\"keyword\": \"...\", \"language\": \"Hinglish / Hindi / Marathi / Gujarati\", \"transliteration\": \"Romanized version if non-Latin\", \"intent\": \"Local Rent / Buy\"}],\n"
             . "  \"flat_keywords\": [\"keyword1\", \"keyword2\", \"...\"]\n"
             . "}\n"
-            . "Include 6-8 keywords per bucket (18-24 total) tailored to real Indian wedding shoppers.";
+            . "Include 5-7 keywords per bucket (20-26 total across English + requested languages) and put ALL keywords combined into `flat_keywords`.";
 
         return $this->generate($prompt, true, 0.4, 60, 'smart');
     }
 
-    public function generateCategorySeoPackage(string $categoryName, string $type, string $targetCity = 'Mumbai'): array
+    public function generateCategorySeoPackage(string $categoryName, string $type, string $targetCity = 'Mumbai', string $langMode = 'en_hinglish'): array
     {
+        $langNote = $this->languageInstruction($langMode);
         $prompt = $this->brandContext() . "\n"
-            . "Act as an On-Page & Local SEO Expert. Generate a complete SEO landing page package for category '{$categoryName}' ({$type}) targeting {$targetCity} + pan-India:\n\n"
+            . "Act as an On-Page & Multilingual Local SEO Expert. Generate a complete SEO landing page package for category '{$categoryName}' ({$type}) targeting {$targetCity} + pan-India:\n"
+            . "- Language Strategy for keywords & copy cues: {$langNote}\n\n"
             . "Return ONLY valid JSON with these exact keys:\n"
             . "{\n"
             . "  \"url_slug\": \"lowercase-hyphen-slug\",\n"
-            . "  \"h1\": \"Compelling H1 heading\",\n"
-            . "  \"meta_title\": \"<= 60 chars SEO title with Rent & Buy\",\n"
+            . "  \"h1\": \"Compelling H1 heading including Rent & Buy\",\n"
+            . "  \"meta_title\": \"<= 60 chars SEO title with Rent & Buy | Sri Shringarr\",\n"
             . "  \"meta_description\": \"140-155 chars CTA meta description\",\n"
             . "  \"focus_keyword\": \"Primary keyword\",\n"
-            . "  \"meta_keywords\": \"comma-separated keywords\",\n"
+            . "  \"meta_keywords\": \"12-18 comma-separated English + Hinglish/regional search keywords matching the language strategy\",\n"
             . "  \"intro_copy_html\": \"<p>...</p><p>...</p> (180-250 words helpful category copy mentioning occasions, styling, Vile Parle Mumbai showroom fittings, and pan-India delivery)\",\n"
             . "  \"faqs\": [{\"question\": \"...\", \"answer\": \"...\"}]\n"
             . "}\n"
