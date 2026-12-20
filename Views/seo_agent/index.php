@@ -468,7 +468,7 @@
                             <div class="shadcn-icon-box"><i class="fa-solid fa-circle-info"></i></div>
                             <div>
                                 <div class="font-semibold text-slate-900">How Product Auto-SEO Works</div>
-                                <div class="text-slate-600 mt-0.5">Pick a filter below (start with <strong>Weak / Placeholder Names</strong> or <strong>Needs SEO</strong>). Click <strong>Auto-Fix</strong> on a row — or <strong>Auto-Fix Next 5 / 10 SKUs</strong> — and Gemini automatically generates the best Google Title, Meta Description, Rent/Buy Keywords, Short Description, and Full Product Description, saves them into your DB, and your live website (`API/v1/product-detail.php` + React `&lt;SEO /&gt;`) picks them up automatically.</div>
+                                <div class="text-slate-600 mt-0.5">Filter products (start with <strong>Needs SEO</strong> or <strong>Missing / Thin Descriptions</strong>). Click <strong>Batch 5 / 50 / 200 / Run All</strong> — 2 parallel fast Gemini workers run <strong>without locking other admin tabs</strong> and update every row live right inside the table (<strong>Processing</strong> -> <strong>Done</strong>).</div>
                             </div>
                         </div>
 
@@ -498,9 +498,9 @@
                                     <button type="button" id="btnLoadProducts" class="shadcn-btn">Filter</button>
                                 </div>
                                 <div class="flex items-center gap-2 flex-wrap">
-                                    <button type="button" class="shadcn-btn btn-batch-runner" data-target="5">
+                                    <button type="button" class="shadcn-btn btn-batch-runner" data-target="10">
                                         <i class="fa-solid fa-bolt text-xs"></i>
-                                        <span>Gemini Batch 5</span>
+                                        <span>Gemini Batch 10</span>
                                     </button>
                                     <button type="button" class="shadcn-btn btn-batch-runner" data-target="50">
                                         <span>Batch 50</span>
@@ -535,35 +535,44 @@
                                 <table class="shadcn-table">
                                     <thead>
                                         <tr>
-                                            <th style="width:5%;">#</th>
-                                            <th style="width:13%;">SKU &amp; Type</th>
-                                            <th style="width:23%;">Current Name</th>
-                                            <th style="width:17%;">Meta Title</th>
+                                            <th style="width:4%;">#</th>
+                                            <th style="width:12%;">SKU &amp; Type</th>
+                                            <th style="width:21%;">Current Name</th>
+                                            <th style="width:16%;">Meta Title</th>
                                             <th style="width:17%;">Meta Description</th>
-                                            <th style="width:10%;">Rent / Sale</th>
-                                            <th style="width:15%; text-align:right;">Actions</th>
+                                            <th style="width:8%;">Rent / Sale</th>
+                                            <th style="width:10%;">Status</th>
+                                            <th style="width:12%; text-align:right;">Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody id="prodTableBody">
                                         <?php if (empty($products)): ?>
-                                            <tr><td colspan="7" class="text-center text-slate-500 py-8">No products matched this filter. Switch filter to "Needs SEO (All Gaps)" or "All Products" and click Filter.</td></tr>
+                                            <tr><td colspan="8" class="text-center text-slate-500 py-8">No products matched this filter. Switch filter to "Needs SEO (All Gaps)" or "All Products" and click Filter.</td></tr>
                                         <?php else: ?>
                                             <?php foreach ($products as $pIdx => $p): ?>
-                                                <tr data-id="<?php echo (int)$p['id']; ?>" data-type="<?php echo htmlspecialchars($p['type']); ?>">
+                                                <?php $isRowOpt = !empty(trim((string)($p['meta_title'] ?? ''))) && !empty(trim((string)($p['meta_description'] ?? ''))) && mb_strlen(trim(strip_tags((string)($p['description'] ?? '')))) >= 40; ?>
+                                                <tr data-id="<?php echo (int)$p['id']; ?>" data-type="<?php echo htmlspecialchars($p['type']); ?>" data-code="<?php echo htmlspecialchars($p['code']); ?>" data-status="<?php echo $isRowOpt ? 'done' : 'pending'; ?>">
                                                     <td class="text-xs font-mono text-slate-500"><?php echo $pIdx + 1; ?></td>
                                                     <td>
                                                         <div class="font-mono font-semibold text-slate-900 truncate" title="<?php echo htmlspecialchars($p['code']); ?>"><?php echo htmlspecialchars($p['code']); ?></div>
                                                         <span class="shadcn-badge mt-1"><?php echo htmlspecialchars($p['type']); ?> #<?php echo (int)$p['id']; ?></span>
                                                     </td>
                                                     <td>
-                                                        <div class="font-medium text-slate-900 clamp-2" title="<?php echo htmlspecialchars($p['name'] ?: '(empty)'); ?>"><?php echo htmlspecialchars($p['name'] ?: '(empty)'); ?></div>
+                                                        <div class="font-medium text-slate-900 clamp-2 cell-name" title="<?php echo htmlspecialchars($p['name'] ?: '(empty)'); ?>"><?php echo htmlspecialchars($p['name'] ?: '(empty)'); ?></div>
                                                         <div class="text-[11px] text-slate-500 truncate mt-0.5"><?php echo htmlspecialchars($p['category_name']); ?></div>
                                                     </td>
-                                                    <td class="text-xs text-slate-600"><div class="clamp-2" title="<?php echo htmlspecialchars($p['meta_title'] ?: ''); ?>"><?php echo htmlspecialchars($p['meta_title'] ?: '— missing —'); ?></div></td>
-                                                    <td class="text-xs text-slate-600"><div class="clamp-2" title="<?php echo htmlspecialchars($p['meta_description'] ?: ''); ?>"><?php echo htmlspecialchars($p['meta_description'] ?: '— missing —'); ?></div></td>
+                                                    <td class="text-xs text-slate-600"><div class="clamp-2 cell-meta-title" title="<?php echo htmlspecialchars($p['meta_title'] ?: ''); ?>"><?php echo htmlspecialchars($p['meta_title'] ?: '— missing —'); ?></div></td>
+                                                    <td class="text-xs text-slate-600"><div class="clamp-2 cell-meta-desc" title="<?php echo htmlspecialchars($p['meta_description'] ?: ''); ?>"><?php echo htmlspecialchars($p['meta_description'] ?: '— missing —'); ?></div></td>
                                                     <td class="text-xs font-mono">
                                                         <div>₹<?php echo htmlspecialchars((string)$p['rent_price']); ?></div>
                                                         <div class="text-slate-500">₹<?php echo htmlspecialchars((string)$p['sales_price']); ?></div>
+                                                    </td>
+                                                    <td class="cell-status whitespace-nowrap">
+                                                        <?php if ($isRowOpt): ?>
+                                                            <span class="shadcn-badge"><span class="status-dot status-dot-ok"></span>Done</span>
+                                                        <?php else: ?>
+                                                            <span class="shadcn-badge text-slate-500"><span class="status-dot status-dot-muted"></span>Pending</span>
+                                                        <?php endif; ?>
                                                     </td>
                                                     <td style="text-align:right;">
                                                         <div class="flex flex-wrap justify-end gap-1">
@@ -1215,65 +1224,114 @@
 
             document.querySelectorAll('.btn-autosave-seo').forEach(btn => {
                 btn.onclick = async function() {
+                    const row = this.closest('tr');
                     const orig = this.textContent;
                     this.disabled = true; this.textContent = 'Fixing...';
+                    setRowStatus(row, 'processing');
                     try {
                         const res = await postAction('optimizeProduct', { id: this.dataset.id, type: this.dataset.type, auto_save: true, update_name_desc: true });
                         if (res.saved) {
-                            const row = this.closest('tr');
-                            if (res.seo.suggested_name && (row.children[2].querySelector('div').textContent.length < 6)) {
-                                row.children[2].querySelector('div').textContent = res.seo.suggested_name;
-                            }
-                            row.children[3].textContent = res.seo.meta_title || '';
-                            row.children[4].textContent = (res.seo.meta_description || '').slice(0, 90);
+                            updateRowFromSeo(row, res.seo);
+                            setRowStatus(row, 'done');
                             this.textContent = 'Saved';
                         } else {
-                            alert('Generated but failed to save to DB.');
+                            setRowStatus(row, 'error', 'Failed to save');
                             this.textContent = orig;
                         }
-                    } catch (e) { alert(e.message); this.textContent = orig; }
-                    finally { this.disabled = false; }
+                    } catch (e) {
+                        setRowStatus(row, 'error', e.message);
+                        this.textContent = orig;
+                    } finally { this.disabled = false; }
                 };
             });
         }
+
+        function setRowStatus(row, state, errMsg) {
+            if (!row) return;
+            row.dataset.status = state;
+            const statusCell = row.querySelector('.cell-status');
+            row.classList.remove('bg-slate-100', 'bg-slate-50');
+            if (state === 'processing') {
+                row.classList.add('bg-slate-100');
+                if (statusCell) statusCell.innerHTML = '<span class="shadcn-badge text-slate-900 font-medium"><i class="fa-solid fa-spinner fa-spin mr-1 text-[10px]"></i>Processing</span>';
+            } else if (state === 'done') {
+                row.classList.add('bg-slate-50');
+                if (statusCell) statusCell.innerHTML = '<span class="shadcn-badge"><span class="status-dot status-dot-ok"></span>Done</span>';
+            } else if (state === 'error') {
+                if (statusCell) statusCell.innerHTML = `<span class="shadcn-badge" title="${escHtml(errMsg || 'Error')}"><span class="status-dot status-dot-err"></span>Error</span>`;
+            } else {
+                if (statusCell) statusCell.innerHTML = '<span class="shadcn-badge text-slate-500"><span class="status-dot status-dot-muted"></span>Pending</span>';
+            }
+        }
+
+        function updateRowFromSeo(row, seo) {
+            if (!row || !seo) return;
+            const nameEl = row.querySelector('.cell-name');
+            if (nameEl && seo.suggested_name && nameEl.textContent.trim().length < 6) {
+                nameEl.textContent = seo.suggested_name;
+                nameEl.title = seo.suggested_name;
+            }
+            const titleEl = row.querySelector('.cell-meta-title');
+            if (titleEl && seo.meta_title) {
+                titleEl.textContent = seo.meta_title;
+                titleEl.title = seo.meta_title;
+            }
+            const descEl = row.querySelector('.cell-meta-desc');
+            if (descEl && seo.meta_description) {
+                descEl.textContent = seo.meta_description;
+                descEl.title = seo.meta_description;
+            }
+        }
+
+        async function loadProductsTable(limit = 100) {
+            const res = await postAction('fetchProducts', {
+                filter: document.getElementById('prodFilter').value,
+                type: document.getElementById('prodType').value,
+                search: document.getElementById('prodSearch').value,
+                limit
+            });
+            const tbody = document.getElementById('prodTableBody');
+            tbody.innerHTML = (res.products || []).map((p, idx) => {
+                const isOpt = Boolean((p.meta_title || '').trim() && (p.meta_description || '').trim() && String(p.description || '').replace(/<[^>]+>/g, '').trim().length >= 40);
+                const statusBadge = isOpt
+                    ? '<span class="shadcn-badge"><span class="status-dot status-dot-ok"></span>Done</span>'
+                    : '<span class="shadcn-badge text-slate-500"><span class="status-dot status-dot-muted"></span>Pending</span>';
+                return `
+                <tr data-id="${p.id}" data-type="${escHtml(p.type)}" data-code="${escHtml(p.code)}" data-status="${isOpt ? 'done' : 'pending'}">
+                    <td class="text-xs font-mono text-slate-500">${idx + 1}</td>
+                    <td>
+                        <div class="font-mono font-semibold text-slate-900 truncate" title="${escHtml(p.code)}">${escHtml(p.code)}</div>
+                        <span class="shadcn-badge mt-1">${escHtml(p.type)} #${p.id}</span>
+                    </td>
+                    <td>
+                        <div class="font-medium text-slate-900 clamp-2 cell-name" title="${escHtml(p.name || '(empty)')}">${escHtml(p.name || '(empty)')}</div>
+                        <div class="text-[11px] text-slate-500 truncate mt-0.5">${escHtml(p.category_name)}</div>
+                    </td>
+                    <td class="text-xs text-slate-600"><div class="clamp-2 cell-meta-title" title="${escHtml(p.meta_title || '')}">${escHtml(p.meta_title || '— missing —')}</div></td>
+                    <td class="text-xs text-slate-600"><div class="clamp-2 cell-meta-desc" title="${escHtml(p.meta_description || '')}">${escHtml(p.meta_description || '— missing —')}</div></td>
+                    <td class="text-xs font-mono">
+                        <div>₹${escHtml(p.rent_price)}</div>
+                        <div class="text-slate-500">₹${escHtml(p.sales_price)}</div>
+                    </td>
+                    <td class="cell-status whitespace-nowrap">${statusBadge}</td>
+                    <td style="text-align:right;">
+                        <div class="flex flex-wrap justify-end gap-1">
+                            <button type="button" class="shadcn-btn shadcn-btn-sm btn-preview-seo" data-id="${p.id}" data-type="${escHtml(p.type)}">Preview</button>
+                            <button type="button" class="shadcn-btn shadcn-btn-sm shadcn-btn-primary btn-autosave-seo" data-id="${p.id}" data-type="${escHtml(p.type)}">Auto-Fix</button>
+                        </div>
+                    </td>
+                </tr>
+            `;}).join('') || '<tr><td colspan="8" class="text-center text-slate-500 py-8">No products matched this filter. Switch filter to "Needs SEO (All Gaps)" or "All Products" and click Filter.</td></tr>';
+            bindProductRowButtons();
+            return res.products || [];
+        }
+
         bindProductRowButtons();
 
         document.getElementById('btnLoadProducts').addEventListener('click', async function() {
             this.disabled = true;
             try {
-                const res = await postAction('fetchProducts', {
-                    filter: document.getElementById('prodFilter').value,
-                    type: document.getElementById('prodType').value,
-                    search: document.getElementById('prodSearch').value,
-                    limit: 50
-                });
-                const tbody = document.getElementById('prodTableBody');
-                tbody.innerHTML = (res.products || []).map((p, idx) => `
-                    <tr data-id="${p.id}" data-type="${escHtml(p.type)}">
-                        <td class="text-xs font-mono text-slate-500">${idx + 1}</td>
-                        <td>
-                            <div class="font-mono font-semibold text-slate-900 truncate" title="${escHtml(p.code)}">${escHtml(p.code)}</div>
-                            <span class="shadcn-badge mt-1">${escHtml(p.type)} #${p.id}</span>
-                        </td>
-                        <td>
-                            <div class="font-medium text-slate-900 clamp-2" title="${escHtml(p.name || '(empty)')}">${escHtml(p.name || '(empty)')}</div>
-                            <div class="text-[11px] text-slate-500 truncate mt-0.5">${escHtml(p.category_name)}</div>
-                        </td>
-                        <td class="text-xs text-slate-600"><div class="clamp-2" title="${escHtml(p.meta_title || '')}">${escHtml(p.meta_title || '— missing —')}</div></td>
-                        <td class="text-xs text-slate-600"><div class="clamp-2" title="${escHtml(p.meta_description || '')}">${escHtml(p.meta_description || '— missing —')}</div></td>
-                        <td class="text-xs font-mono">
-                            <div>₹${escHtml(p.rent_price)}</div>
-                            <div class="text-slate-500">₹${escHtml(p.sales_price)}</div>
-                        </td>
-                        <td style="text-align:right;">
-                            <div class="flex flex-wrap justify-end gap-1">
-                                <button type="button" class="shadcn-btn shadcn-btn-sm btn-preview-seo" data-id="${p.id}" data-type="${escHtml(p.type)}">Preview</button>
-                                <button type="button" class="shadcn-btn shadcn-btn-sm shadcn-btn-primary btn-autosave-seo" data-id="${p.id}" data-type="${escHtml(p.type)}">Auto-Fix</button>
-                            </div>
-                        </td>
-                    </tr>
-                `).join('') || '<tr><td colspan="7" class="text-center text-slate-500 py-8">No products matched this filter. Switch filter to "Needs SEO (All Gaps)" or "All Products" and click Filter.</td></tr>';
-                bindProductRowButtons();
+                await loadProductsTable(100);
             } catch (e) { alert(e.message); }
             finally { this.disabled = false; }
         });
@@ -1315,11 +1373,14 @@
 
         document.querySelectorAll('.btn-batch-runner').forEach(btn => {
             btn.addEventListener('click', async function() {
-                const targetRaw = this.dataset.target || '10';
+                const targetRaw = this.dataset.target || '5';
                 const isAll = (targetRaw === 'all');
                 const targetCount = isAll ? 999999 : parseInt(targetRaw, 10);
                 let filter = document.getElementById('prodFilter').value;
-                if (filter === 'all' || filter === 'optimized') filter = 'needs_seo';
+                if (filter === 'all' || filter === 'optimized') {
+                    filter = 'needs_seo';
+                    document.getElementById('prodFilter').value = 'needs_seo';
+                }
                 const type = document.getElementById('prodType').value;
                 const search = document.getElementById('prodSearch').value.trim();
 
@@ -1337,67 +1398,120 @@
                 stopBatchBtn.querySelector('span').textContent = 'Stop';
                 document.querySelectorAll('.btn-batch-runner').forEach(b => b.disabled = true);
 
+                let totalAttempted = 0;
                 let totalSaved = 0;
                 let totalErrors = 0;
                 let initialRemaining = null;
                 let consecutiveFailures = 0;
-                logEl.textContent = `Starting Gemini 5-SKU Batch Runner (filter=${filter}, type=${type}, target=${targetRaw})...\n`;
+                logEl.textContent = `Starting 2 parallel Gemini workers (5 SKUs/worker, zero session lock, filter=${filter})...\n`;
 
-                while (!stopBatchRequested && (totalSaved + totalErrors) < targetCount) {
-                    const remainingNeeded = targetCount - (totalSaved + totalErrors);
-                    const batchSize = isAll ? 5 : Math.min(5, remainingNeeded);
-                    progText.textContent = `Running Gemini batch (${totalSaved} saved so far)...`;
+                // Ensure table starts with unoptimized rows if all visible rows are already done
+                const initialPending = Array.from(document.querySelectorAll('#prodTableBody tr[data-id][data-status="pending"]'));
+                if (initialPending.length === 0) {
+                    await loadProductsTable(100);
+                }
+
+                const runChunk = async (chunkRows) => {
+                    const rowMap = new Map();
+                    const reqItems = chunkRows.map(r => {
+                        const key = `${r.dataset.type}#${r.dataset.id}`;
+                        rowMap.set(key, r);
+                        setRowStatus(r, 'processing');
+                        return { id: parseInt(r.dataset.id, 10), type: r.dataset.type };
+                    });
+
+                    const res = await postAction('optimizeBatch', {
+                        filter,
+                        type,
+                        search,
+                        items: reqItems,
+                        batch_size: reqItems.length,
+                        overwrite_desc: false
+                    });
+                    if (initialRemaining === null) {
+                        initialRemaining = (res.remaining || 0) + (res.saved || 0);
+                    }
+                    totalSaved += (res.saved || 0);
+                    totalErrors += (res.errors || 0);
+
+                    for (const item of (res.results || [])) {
+                        const row = rowMap.get(`${item.type}#${item.id}`);
+                        if (item.ok) {
+                            updateRowFromSeo(row, item);
+                            setRowStatus(row, 'done');
+                            logEl.textContent += `  DONE [${item.code}] (${res.model}) -> ${item.meta_title}\n`;
+                        } else {
+                            setRowStatus(row, 'error', item.error);
+                            logEl.textContent += `  ERR  [${item.code}] -> ${item.error}\n`;
+                        }
+                    }
+                    logEl.scrollTop = logEl.scrollHeight;
+
+                    const denom = isAll ? Math.max(1, initialRemaining || 1) : Math.max(1, targetCount);
+                    const pct = Math.min(100, Math.round((totalSaved / denom) * 100));
+                    progBar.style.width = `${pct}%`;
+                    progPct.textContent = `${pct}%`;
+                    progText.textContent = `Saved ${totalSaved} SKU(s) · Remaining in DB: ${res.remaining ?? 0}`;
+                    return res;
+                };
+
+                while (!stopBatchRequested && totalAttempted < targetCount) {
+                    let pendingRows = Array.from(document.querySelectorAll('#prodTableBody tr[data-id][data-status="pending"]'));
+                    if (pendingRows.length === 0) {
+                        const reloaded = await loadProductsTable(100);
+                        pendingRows = Array.from(document.querySelectorAll('#prodTableBody tr[data-id][data-status="pending"]'));
+                        if (!reloaded.length || pendingRows.length === 0) {
+                            logEl.textContent += `All matching SKUs in "${filter}" are complete!\n`;
+                            break;
+                        }
+                    }
+
+                    const remainingNeeded = targetCount - totalAttempted;
+                    const takeCount = Math.min(10, remainingNeeded, pendingRows.length);
+                    const slice = pendingRows.slice(0, takeCount);
+                    totalAttempted += slice.length;
+
+                    // Split into up to 2 parallel 5-SKU chunks so Gemini processes 10 SKUs in ~7s
+                    const chunks = [];
+                    if (slice.length > 5) {
+                        chunks.push(slice.slice(0, 5));
+                        chunks.push(slice.slice(5, 10));
+                    } else {
+                        chunks.push(slice);
+                    }
 
                     try {
-                        const res = await postAction('optimizeBatch', {
-                            filter,
-                            type,
-                            search,
-                            batch_size: batchSize,
-                            overwrite_desc: false
+                        const workerPromises = chunks.map(ch => runChunk(ch));
+                        const settled = await Promise.allSettled(workerPromises);
+                        let anyOk = false;
+                        settled.forEach((s, idx) => {
+                            if (s.status === 'fulfilled') {
+                                anyOk = true;
+                            } else {
+                                chunks[idx].forEach(r => setRowStatus(r, 'error', s.reason?.message || 'Batch error'));
+                                logEl.textContent += `  WORKER ERROR: ${s.reason?.message || 'Failed'}\n`;
+                            }
                         });
-                        consecutiveFailures = 0;
-                        if (initialRemaining === null) {
-                            initialRemaining = (res.remaining || 0) + (res.saved || 0);
-                        }
-                        totalSaved += (res.saved || 0);
-                        totalErrors += (res.errors || 0);
-
-                        for (const item of (res.results || [])) {
-                            logEl.textContent += item.ok
-                                ? `  OK [${item.code}] (${res.model}) -> ${item.meta_title}\n`
-                                : `  SKIP [${item.code}] -> ${item.error}\n`;
-                        }
-                        logEl.scrollTop = logEl.scrollHeight;
-
-                        const denom = isAll ? Math.max(1, initialRemaining || 1) : Math.max(1, targetCount);
-                        const pct = Math.min(100, Math.round((totalSaved / denom) * 100));
-                        progBar.style.width = `${pct}%`;
-                        progPct.textContent = `${pct}%`;
-                        progText.textContent = `Saved ${totalSaved} SKU(s) · Remaining in queue: ${res.remaining ?? 0}`;
-
-                        if (res.done || !res.processed || res.remaining === 0) {
-                            logEl.textContent += `All remaining items in "${filter}" are now complete!\n`;
-                            break;
+                        if (!anyOk) {
+                            consecutiveFailures++;
+                            if (consecutiveFailures >= 3) {
+                                logEl.textContent += 'Stopped after 3 consecutive worker failures.\n';
+                                break;
+                            }
+                        } else {
+                            consecutiveFailures = 0;
                         }
                     } catch (e) {
-                        consecutiveFailures++;
-                        logEl.textContent += `  BATCH ERROR: ${e.message}\n`;
-                        logEl.scrollTop = logEl.scrollHeight;
-                        if (consecutiveFailures >= 3) {
-                            logEl.textContent += 'Stopped after 3 consecutive errors.\n';
-                            break;
-                        }
-                        await new Promise(r => setTimeout(r, 2500));
+                        logEl.textContent += `  ERROR: ${e.message}\n`;
+                        break;
                     }
                 }
 
                 if (stopBatchRequested) {
-                    logEl.textContent += `Paused by user after ${totalSaved} saved SKU(s). Click any Batch button anytime to resume.\n`;
+                    logEl.textContent += `Paused after ${totalSaved} saved SKU(s). Click any Batch button to continue.\n`;
                 }
                 document.querySelectorAll('.btn-batch-runner').forEach(b => b.disabled = false);
                 stopBatchBtn.classList.add('hidden');
-                document.getElementById('btnLoadProducts').click();
             });
         });
 

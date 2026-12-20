@@ -22,7 +22,6 @@ class SeoGeminiService
     private array $fastModels = [
         'gemini-3.5-flash',
         'gemini-flash-latest',
-        'gemini-3.5-flash-lite',
         'gemini-pro-latest',
     ];
 
@@ -77,25 +76,28 @@ class SeoGeminiService
             $generationConfig['responseMimeType'] = 'application/json';
         }
 
-        $payload = json_encode([
-            'contents' => [
-                [
-                    'parts' => [['text' => $prompt]]
-                ]
-            ],
-            'generationConfig' => $generationConfig,
-        ]);
-
         $lastError = 'Unknown Gemini API error';
         foreach ($models as $idx => $model) {
             $t0 = microtime(true);
+            $modelGenConfig = $generationConfig;
+            if ($tier === 'fast' && str_contains($model, 'flash') && !str_contains($model, 'lite')) {
+                $modelGenConfig['thinkingConfig'] = ['thinkingBudget' => 0];
+            }
+            $modelPayload = json_encode([
+                'contents' => [
+                    [
+                        'parts' => [['text' => $prompt]]
+                    ]
+                ],
+                'generationConfig' => $modelGenConfig,
+            ]);
             $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($this->apiKey);
             $ch = curl_init($url);
             curl_setopt_array($ch, [
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_POST => true,
                 CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-                CURLOPT_POSTFIELDS => $payload,
+                CURLOPT_POSTFIELDS => $modelPayload,
                 CURLOPT_TIMEOUT => $timeout,
                 CURLOPT_SSL_VERIFYPEER => false,
             ]);

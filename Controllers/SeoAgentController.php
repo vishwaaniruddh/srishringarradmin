@@ -13,6 +13,11 @@ class SeoAgentController extends Controller
 
     public function __construct()
     {
+        // Release PHP's exclusive session file lock immediately so parallel Gemini
+        // SEO batches never freeze or block other /new_admin tabs and requests.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
         $this->model = new SeoAgentModel();
         $this->gemini = new SeoGeminiService();
     }
@@ -278,7 +283,15 @@ class SeoAgentController extends Controller
         $search = trim((string)($in['search'] ?? ''));
 
         $queue = [];
-        if ($filter === 'needs_seo' && $search === '') {
+        if (!empty($in['items']) && is_array($in['items'])) {
+            foreach (array_slice($in['items'], 0, 10) as $reqItem) {
+                $rid = (int)($reqItem['id'] ?? 0);
+                $rtype = (($reqItem['type'] ?? '') === 'garments') ? 'garments' : 'jewellery';
+                if ($rid <= 0) continue;
+                $prod = $this->model->getProductForSeo($rid, $rtype);
+                if ($prod) $queue[] = $prod;
+            }
+        } elseif ($filter === 'needs_seo' && $search === '') {
             $weak = $this->model->getProductsNeedingSeo('weak_names', $type, '', $batchSize);
             $queue = $weak;
             if (count($queue) < $batchSize) {
@@ -348,7 +361,9 @@ class SeoAgentController extends Controller
                     'type' => $p['type'],
                     'code' => $p['code'],
                     'ok' => true,
+                    'suggested_name' => $saveRes['saved_fields']['product_name'] ?? $saveRes['saved_fields']['gproduct_name'] ?? '',
                     'meta_title' => $seo['meta_title'] ?? '',
+                    'meta_description' => $seo['meta_description'] ?? '',
                     'tables' => $saveRes['tables'],
                 ];
             } else {
