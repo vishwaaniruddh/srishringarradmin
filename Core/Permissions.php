@@ -94,7 +94,7 @@ class Permissions {
             return in_array($a, ['payment', 'storefront'], true) ? 'manage_settings' : 'manage_discounts';
         }
         if (in_array($c, ['newsletter', 'reviews'], true)) return 'manage_newsletter';
-        if (in_array($c, ['analytics', 'report'], true)) return 'view_analytics';
+        if (in_array($c, ['analytics', 'report', 'google'], true)) return 'view_analytics';
         if (in_array($c, ['aianalytics', 'aimodels', 'aiplayground', 'allinonewriter', 'video_generator', 'videogenerator', 'seoagent', 'seo_agent', 'blogs', 'blog'], true)) return 'use_ai_tools';
         if (in_array($c, ['product', 'category', 'categoryimage', 'sync', 'wooproduct', 'photodownloader', 'imageoptimizer', 'optimizer', 'collections', 'pdf_maker', 'pdfmaker'], true)) {
             if ($c === 'product' && in_array($a, ['delete', 'bulkdelete'], true)) {

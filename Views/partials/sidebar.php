@@ -24,6 +24,8 @@ $isDiscountsActive = in_array($currentController, ['discount', 'coupon'], true) 
 $isAiActive = in_array($currentController, ['aianalytics', 'aimodels', 'allinonewriter', 'video_generator', 'videogenerator', 'seo_agent', 'seoagent']) || 
               ($currentController === 'product' && in_array($currentAction, ['bulkaiwriter', 'desccorrector']));
 
+$isGoogleActive = ($currentController === 'google');
+
 $isMarketingActive = in_array($currentController, ['newsletter', 'blogs', 'blog', 'email', 'reviews'], true);
 $isSystemActive = in_array($currentController, ['setting', 'settings', 'user', 'email', 'system'], true)
     || ($currentController === 'chatbot' && $currentAction === 'settings')
@@ -682,6 +684,32 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                     <li class="<?php echo in_array($currentController, ['video_generator', 'videogenerator']) ? 'active' : ''; ?>">
                         <a href="index.php?controller=video_generator">
                             <i class="fa-solid fa-video"></i> Video Generator
+                        </a>
+                    </li>
+                </ul>
+            </li>
+
+            <!-- Google Submenu (Collapsible) -->
+            <li class="menu-item has-submenu <?php echo $isGoogleActive ? 'open active-parent' : ''; ?>">
+                <a href="javascript:void(0)" class="submenu-toggle">
+                    <span class="menu-icon"><i class="fa-brands fa-google"></i></span>
+                    <span class="menu-title">Google</span>
+                    <i class="fa-solid fa-chevron-right arrow"></i>
+                </a>
+                <ul class="submenu">
+                    <li class="<?php echo ($currentController === 'google' && ($currentAction === 'analytics' || $currentAction === '' || $currentAction === 'index')) ? 'active' : ''; ?>">
+                        <a href="index.php?controller=google&action=analytics">
+                            <i class="fa-solid fa-chart-line"></i> Analytics
+                        </a>
+                    </li>
+                    <li class="<?php echo ($currentController === 'google' && $currentAction === 'merchant') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=google&action=merchant">
+                            <i class="fa-solid fa-store"></i> Merchant
+                        </a>
+                    </li>
+                    <li class="<?php echo ($currentController === 'google' && $currentAction === 'console') ? 'active' : ''; ?>">
+                        <a href="index.php?controller=google&action=console">
+                            <i class="fa-solid fa-magnifying-glass-chart"></i> Console
                         </a>
                     </li>
                 </ul>
