@@ -499,13 +499,13 @@ class SeoAgentController extends Controller
     public function auditUrl(): void
     {
         $in = $this->getJsonInput();
-        $url = trim((string)($in['url'] ?? 'https://www.srishringarr.com/'));
+        $url = trim((string)($in['url'] ?? 'https://srishringarr.com/'));
         if (!preg_match('#^https?://#i', $url)) {
-            $url = 'https://www.srishringarr.com/' . ltrim($url, '/');
+            $url = 'https://srishringarr.com/' . ltrim($url, '/');
         }
 
         $parsed = parse_url($url);
-        $origin = ($parsed['scheme'] ?? 'https') . '://' . ($parsed['host'] ?? 'www.srishringarr.com');
+        $origin = ($parsed['scheme'] ?? 'https') . '://' . ($parsed['host'] ?? 'srishringarr.com');
 
         $crawl = $this->fetchUrlMetrics($url);
         $robots = $this->fetchHeadStatus($origin . '/robots.txt');
@@ -704,8 +704,8 @@ class SeoAgentController extends Controller
                 '@context' => 'https://schema.org',
                 '@type' => ['ClothingStore', 'JewelryStore'],
                 'name' => 'Sri Shringarr Fashion Studio',
-                'url' => 'https://www.srishringarr.com',
-                'image' => 'https://www.srishringarr.com/og-image.jpg',
+                'url' => 'https://srishringarr.com',
+                'image' => 'https://srishringarr.com/banners/rental-collection.jpg',
                 'telephone' => '+91-9324243011',
                 'email' => 'rajanipodar@gmail.com',
                 'priceRange' => '₹₹-₹₹₹',
@@ -731,7 +731,7 @@ class SeoAgentController extends Controller
             $p = $this->model->getProductForSeo($productId, $productType);
             if ($p) {
                 $slug = strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '-', (string)$p['name']), '-')) . '-' . $p['id'];
-                $img = !empty($p['image']) ? 'https://srishringarr.com/yn/uploads/' . ltrim((string)$p['image'], '/') : 'https://www.srishringarr.com/og-image.jpg';
+                $img = !empty($p['image']) ? 'https://srishringarr.com/yn/uploads/' . ltrim((string)$p['image'], '/') : 'https://srishringarr.com/banners/rental-collection.jpg';
                 $offers = [];
                 if ((float)($p['rent_price'] ?? 0) > 0) {
                     $offers[] = [
@@ -740,7 +740,7 @@ class SeoAgentController extends Controller
                         'price' => (float)$p['rent_price'],
                         'priceCurrency' => 'INR',
                         'availability' => 'https://schema.org/InStock',
-                        'url' => "https://www.srishringarr.com/product/{$slug}",
+                        'url' => "https://srishringarr.com/product/{$slug}",
                     ];
                 }
                 if ((float)($p['sales_price'] ?? 0) > 0) {
@@ -750,7 +750,7 @@ class SeoAgentController extends Controller
                         'price' => (float)$p['sales_price'],
                         'priceCurrency' => 'INR',
                         'availability' => 'https://schema.org/InStock',
-                        'url' => "https://www.srishringarr.com/product/{$slug}",
+                        'url' => "https://srishringarr.com/product/{$slug}",
                     ];
                 }
                 $schemas[] = [

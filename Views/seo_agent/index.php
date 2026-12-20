@@ -757,7 +757,7 @@
                             </div>
                             <div class="shadcn-card-body space-y-4">
                                 <div class="flex flex-col sm:flex-row gap-2.5">
-                                    <input type="text" id="auditUrlInput" class="shadcn-input" value="https://www.srishringarr.com/" placeholder="https://www.srishringarr.com/product/...">
+                                    <input type="text" id="auditUrlInput" class="shadcn-input" value="https://srishringarr.com/" placeholder="https://srishringarr.com/product/...">
                                     <button type="button" id="btnRunAudit" class="shadcn-btn shadcn-btn-primary">Run Live Technical Audit</button>
                                 </div>
                                 <div id="auditResultBox" class="space-y-4"></div>
