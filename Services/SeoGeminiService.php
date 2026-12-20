@@ -334,7 +334,8 @@ class SeoGeminiService
     {
         $metricsJson = json_encode($crawlMetrics, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         $prompt = $this->brandContext() . "\n"
-            . "Act as a Technical SEO Auditor. Analyze this live crawl snapshot and produce a clear, plain-English fix report:\n"
+            . "Act as a Technical SEO Auditor. Analyze this live crawl snapshot and produce a clear, plain-English fix report.\n"
+            . "Strictly base every finding on the extracted snapshot fields below (including og_title, og_description, og_image, og_url, twitter_card, json_ld_types, has_local_business_schema, local_business_has_address, local_business_has_phone_hours). Do NOT flag any tag or schema as 'potentially missing' or 'needs verification' if its snapshot field is populated/true.\n"
             . "Crawl Snapshot:\n{$metricsJson}\n\n"
             . "Return ONLY valid JSON:\n"
             . "{\n"

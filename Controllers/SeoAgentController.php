@@ -577,6 +577,26 @@ class SeoAgentController extends Controller
         $bytes = strlen($html);
         @curl_close($ch);
 
+        // Retry with standard browser UA if edge WAF blocks unverified Googlebot IP (e.g. from local dev)
+        if ($httpCode === 403) {
+            $ch2 = curl_init($url);
+            curl_setopt_array($ch2, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_MAXREDIRS => 5,
+                CURLOPT_TIMEOUT => 15,
+                CURLOPT_SSL_VERIFYPEER => false,
+                CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            ]);
+            $html = (string)curl_exec($ch2);
+            $err = curl_error($ch2);
+            $httpCode = (int)curl_getinfo($ch2, CURLINFO_HTTP_CODE);
+            $totalTimeMs = round((float)curl_getinfo($ch2, CURLINFO_TOTAL_TIME) * 1000);
+            $finalUrl = (string)curl_getinfo($ch2, CURLINFO_EFFECTIVE_URL);
+            $bytes = strlen($html);
+            @curl_close($ch2);
+        }
+
         if ($err || $html === '') {
             return [
                 'url' => $url,
@@ -618,8 +638,63 @@ class SeoAgentController extends Controller
         $ogTitleNode = $xpath->query('//meta[@property="og:title"]/@content');
         $ogTitle = ($ogTitleNode && $ogTitleNode->length > 0) ? trim($ogTitleNode->item(0)->nodeValue) : '';
 
+        $ogDescNode = $xpath->query('//meta[@property="og:description"]/@content');
+        $ogDesc = ($ogDescNode && $ogDescNode->length > 0) ? trim($ogDescNode->item(0)->nodeValue) : '';
+
+        $ogImageNode = $xpath->query('//meta[@property="og:image"]/@content');
+        $ogImage = ($ogImageNode && $ogImageNode->length > 0) ? trim($ogImageNode->item(0)->nodeValue) : '';
+
+        $ogUrlNode = $xpath->query('//meta[@property="og:url"]/@content');
+        $ogUrl = ($ogUrlNode && $ogUrlNode->length > 0) ? trim($ogUrlNode->item(0)->nodeValue) : '';
+
+        $twitterCardNode = $xpath->query('//meta[@name="twitter:card"]/@content');
+        $twitterCard = ($twitterCardNode && $twitterCardNode->length > 0) ? trim($twitterCardNode->item(0)->nodeValue) : '';
+
         $ldNodes = $xpath->query('//script[@type="application/ld+json"]');
         $schemaCount = $ldNodes ? $ldNodes->length : 0;
+        $jsonLdTypes = [];
+        $hasLocalBusinessSchema = false;
+        $localBizHasAddress = false;
+        $localBizHasPhoneHours = false;
+        $jsonLdSummary = [];
+
+        if ($ldNodes) {
+            foreach ($ldNodes as $ldNode) {
+                $decoded = json_decode(trim((string)$ldNode->textContent), true);
+                if (!is_array($decoded)) {
+                    continue;
+                }
+                $nodesToScan = isset($decoded['@graph']) && is_array($decoded['@graph']) ? $decoded['@graph'] : [$decoded];
+                foreach ($nodesToScan as $item) {
+                    if (!is_array($item)) continue;
+                    $types = $item['@type'] ?? [];
+                    if (is_string($types)) $types = [$types];
+                    if (is_array($types)) {
+                        foreach ($types as $tp) {
+                            $tpStr = (string)$tp;
+                            if ($tpStr !== '') $jsonLdTypes[] = $tpStr;
+                            if (in_array($tpStr, ['LocalBusiness', 'ClothingStore', 'JewelryStore', 'Store'], true)) {
+                                $hasLocalBusinessSchema = true;
+                                if (!empty($item['address']['addressLocality']) || !empty($item['address']['streetAddress'])) {
+                                    $localBizHasAddress = true;
+                                }
+                                if (!empty($item['telephone']) && !empty($item['openingHoursSpecification'])) {
+                                    $localBizHasPhoneHours = true;
+                                }
+                            }
+                        }
+                    }
+                    $jsonLdSummary[] = [
+                        '@type' => $item['@type'] ?? null,
+                        'name' => $item['name'] ?? null,
+                        'has_address' => !empty($item['address']),
+                        'has_telephone' => !empty($item['telephone']),
+                        'has_openingHours' => !empty($item['openingHoursSpecification']),
+                    ];
+                }
+            }
+        }
+        $jsonLdTypes = array_values(array_unique($jsonLdTypes));
 
         $imgNodes = $xpath->query('//img');
         $totalImgs = $imgNodes ? $imgNodes->length : 0;
@@ -652,7 +727,16 @@ class SeoAgentController extends Controller
             'h1_count' => count($h1List),
             'h1_sample' => array_slice($h1List, 0, 3),
             'og_title' => $ogTitle,
+            'og_description' => $ogDesc,
+            'og_image' => $ogImage,
+            'og_url' => $ogUrl,
+            'twitter_card' => $twitterCard,
             'json_ld_blocks' => $schemaCount,
+            'json_ld_types' => $jsonLdTypes,
+            'has_local_business_schema' => $hasLocalBusinessSchema,
+            'local_business_has_address' => $localBizHasAddress,
+            'local_business_has_phone_hours' => $localBizHasPhoneHours,
+            'json_ld_summary' => $jsonLdSummary,
             'total_images' => $totalImgs,
             'images_missing_alt' => $missingAlt,
         ];
