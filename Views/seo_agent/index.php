@@ -225,23 +225,16 @@
                 <div class="page-container">
 
                     <!-- Page Header -->
-                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
-                        <div>
-                            <div class="flex items-center gap-2.5 flex-wrap">
-                                <h1 class="text-xl font-semibold text-slate-900 tracking-tight">AI SEO Agency Agent</h1>
-                                <span class="shadcn-badge">
-                                    <span class="status-dot <?php echo $geminiConfigured ? 'status-dot-ok' : 'status-dot-warn'; ?>"></span>
-                                    <?php echo $geminiConfigured ? 'Gemini 3.1 Pro + 3.5 Flash Active' : 'Gemini API Key Missing'; ?>
-                                </span>
-                                <span class="shadcn-badge">
-                                    <span class="status-dot status-dot-ok"></span>
-                                    Live Website + API Synced
-                                </span>
-                            </div>
-                            <p class="text-xs text-slate-500 mt-1">Simple, guided SEO agency workspace powered by Gemini. Every optimization you save updates your database and live `srishringarr.com` storefront automatically.</p>
+                    <div class="flex items-center justify-between gap-4 mb-5 flex-wrap sm:flex-nowrap">
+                        <div class="flex items-center gap-2.5 flex-wrap min-w-0">
+                            <h1 class="text-xl font-semibold text-slate-900 tracking-tight">AI SEO Agency Agent</h1>
+                            <span class="shadcn-badge">
+                                <span class="status-dot <?php echo $geminiConfigured ? 'status-dot-ok' : 'status-dot-warn'; ?>"></span>
+                                <?php echo $geminiConfigured ? 'Gemini 3.1 Pro + 3.5 Flash Active' : 'Gemini API Key Missing'; ?>
+                            </span>
                         </div>
 
-                        <div class="flex items-center gap-2 flex-wrap">
+                        <div class="flex items-center gap-2 shrink-0 flex-nowrap whitespace-nowrap">
                             <a href="seo_agency_checklist.md" target="_blank" class="shadcn-btn">
                                 <i class="fa-solid fa-file-lines text-slate-400 text-xs"></i>
                                 <span>Checklist Doc</span>
@@ -262,9 +255,9 @@
                         </div>
                     <?php endif; ?>
 
-                    <!-- 4 KPI Cards -->
+                    <!-- 4 Clickable KPI Cards -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 mb-5">
-                        <div class="shadcn-stat-card">
+                        <div class="shadcn-stat-card cursor-pointer hover:border-slate-400 transition kpi-nav-card" role="button" tabindex="0" data-tab="products" data-filter="optimized" title="Open Optimized Products">
                             <div>
                                 <span class="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">Catalog SEO Health</span>
                                 <div class="flex items-baseline gap-2 mt-1">
@@ -275,18 +268,18 @@
                             <div class="shadcn-icon-box"><i class="fa-solid fa-heart-pulse"></i></div>
                         </div>
 
-                        <div class="shadcn-stat-card">
+                        <div class="shadcn-stat-card cursor-pointer hover:border-slate-400 transition kpi-nav-card" role="button" tabindex="0" data-tab="products" data-filter="needs_seo" title="Open Products Needing Optimization">
                             <div>
                                 <span class="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">Needs Optimization</span>
                                 <div class="flex items-baseline gap-2 mt-1">
-                                    <span class="text-xl font-semibold text-slate-900 font-mono"><?php echo number_format($health['missing_meta_title']); ?></span>
-                                    <span class="text-xs text-slate-500"><?php echo number_format($health['weak_names']); ?> weak names</span>
+                                    <span class="text-xl font-semibold text-slate-900 font-mono"><?php echo number_format((int)$health['missing_meta_title'] + (int)$health['missing_keywords'] + (int)$health['weak_names']); ?></span>
+                                    <span class="text-xs text-slate-500"><?php echo number_format($health['missing_keywords']); ?> kw · <?php echo number_format($health['missing_images']); ?> imgs</span>
                                 </div>
                             </div>
                             <div class="shadcn-icon-box"><i class="fa-solid fa-tags"></i></div>
                         </div>
 
-                        <div class="shadcn-stat-card">
+                        <div class="shadcn-stat-card cursor-pointer hover:border-slate-400 transition kpi-nav-card" role="button" tabindex="0" data-tab="keywords" title="Open Keywords & Categories">
                             <div>
                                 <span class="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">Tracked Keywords</span>
                                 <div class="flex items-baseline gap-2 mt-1">
@@ -297,12 +290,12 @@
                             <div class="shadcn-icon-box"><i class="fa-solid fa-key"></i></div>
                         </div>
 
-                        <div class="shadcn-stat-card">
+                        <div class="shadcn-stat-card cursor-pointer hover:border-slate-400 transition kpi-nav-card" role="button" tabindex="0" data-tab="blogs" title="Open AI Blog Writer & Logs">
                             <div>
                                 <span class="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">SEO Blogs &amp; Logs</span>
                                 <div class="flex items-baseline gap-2 mt-1">
                                     <span class="text-xl font-semibold text-slate-900 font-mono"><?php echo number_format($health['published_blogs_count']); ?></span>
-                                    <span class="text-xs text-slate-500"><?php echo count($logs); ?> recent AI logs</span>
+                                    <span class="text-xs text-slate-500 underline kpi-logs-link" data-tab="logs"><?php echo count($logs); ?> recent AI logs</span>
                                 </div>
                             </div>
                             <div class="shadcn-icon-box"><i class="fa-solid fa-newspaper"></i></div>
@@ -1217,6 +1210,26 @@
                 }
             });
         });
+        document.querySelectorAll('.kpi-nav-card').forEach(card => {
+            const navigateCard = () => {
+                const targetTab = card.dataset.tab || 'overview';
+                setTab(targetTab);
+                if (targetTab === 'products' && card.dataset.filter) {
+                    document.getElementById('prodFilter').value = card.dataset.filter;
+                    document.getElementById('btnLoadProducts').click();
+                }
+            };
+            card.addEventListener('click', navigateCard);
+            card.addEventListener('keydown', e => {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigateCard(); }
+            });
+        });
+        document.querySelectorAll('.kpi-logs-link').forEach(link => {
+            link.addEventListener('click', e => {
+                e.stopPropagation();
+                setTab(link.dataset.tab || 'logs');
+            });
+        });
 
         // 1. Checklist Status Toggle
         document.querySelectorAll('.task-status-select').forEach(sel => {
@@ -1262,6 +1275,8 @@
                     </div>
                 `;
                 box.classList.remove('hidden');
+                setTab('overview');
+                box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             } catch (e) {
                 alert(e.message);
             } finally {

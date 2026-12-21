@@ -604,24 +604,28 @@ class SeoGeminiService
         return $this->generate($prompt, true, 0.45, 60, 'smart');
     }
 
-    public function generateAgencyActionPlan(array $healthStats, array $pendingChecklist): array
+    public function generateAgencyActionPlan(array $healthStats, array $pendingChecklist, array $liveDbContext = []): array
     {
-        $statsJson = json_encode($healthStats, JSON_PRETTY_PRINT);
+        $statsJson = json_encode($healthStats, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        $liveJson = json_encode($liveDbContext, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $tasksList = implode("\n", array_map(fn($t) => "- [{$t['phase']}] {$t['title']} ({$t['status']})", array_slice($pendingChecklist, 0, 25)));
 
         $prompt = $this->brandContext() . "\n"
-            . "Act as the Lead SEO Agency Director speaking to a non-technical store owner. Review Sri Shringarr's live metrics and checklist:\n"
+            . "Platform Architecture: Custom PHP/React storefront (https://srishringarr.com) + Custom PHP Admin (/new_admin). NEVER mention Shopify or WordPress.\n"
+            . "Act as a Senior Growth & Technical SEO Strategist. Analyze BOTH the catalog health AND the deep live DB telemetry (duplicate-name cannibalization, >60-char truncating meta titles, 30-day high-view zero-cart product leaks, internal search gaps, high-ticket bridal lehengas, and previously completed AI SEO Agent runs).\n"
+            . "CRITICAL RULE: Check `completed_work_history` and `healthStats` first. Do NOT repeat basic beginner advice for metrics already at 0 or completed! Give ADVANCED, data-backed next-level actions citing exact SKU IDs, product counts, search queries, and conversion leaks.\n\n"
             . "Live Catalog & SEO Stats:\n{$statsJson}\n\n"
+            . "Deep Store Telemetry (Analytics, Cannibalization, Title Lengths, History):\n{$liveJson}\n\n"
             . "Checklist Items:\n{$tasksList}\n\n"
             . "Return ONLY valid JSON:\n"
             . "{\n"
-            . "  \"executive_summary\": \"3-4 simple sentences explaining where the website stands today and what brings more Rent & Buy orders fastest\",\n"
-            . "  \"priority_score_estimate\": 45,\n"
-            . "  \"top_5_actions_this_week\": [{\"action\": \"Clear plain-English step\", \"reason\": \"Why this matters for Google & customers\", \"expected_impact\": \"High | Medium\", \"module_tab\": \"products | keywords | technical | schema | blogs\"}],\n"
+            . "  \"executive_summary\": \"3-4 crisp sentences summarizing what is already optimized and the highest-ROI advanced bottlenecks (cannibalization, SERP CTR, funnel drop-offs, Merchant/Reviews)\",\n"
+            . "  \"priority_score_estimate\": 85,\n"
+            . "  \"top_5_actions_this_week\": [{\"action\": \"Advanced data-backed step citing real IDs/counts\", \"reason\": \"Measurable revenue/ranking impact\", \"expected_impact\": \"High | Medium\", \"module_tab\": \"products | keywords | technical | schema | blogs | director\"}],\n"
             . "  \"30_60_90_plan\": {\"day_30\": \"...\", \"day_60\": \"...\", \"day_90\": \"...\"}\n"
             . "}";
 
-        return $this->generate($prompt, true, 0.35, 60, 'smart');
+        return $this->generate($prompt, true, 0.3, 60, 'smart');
     }
 
     public function chatWithDirector(
@@ -648,10 +652,13 @@ class SeoGeminiService
 
         $prompt = $this->brandContext() . "\n"
             . "Platform Architecture: Custom PHP/React e-commerce storefront (https://srishringarr.com) + Custom PHP MVC Admin (/new_admin). It is NOT Shopify, WooCommerce, or WordPress — never mention Shopify/WordPress.\n"
-            . "Admin Controls Available: 'AI SEO Agency Agent' -> Overview, Product Auto-SEO (filters: needs_seo, missing_keywords, missing_images, weak_names, missing_desc, missing_meta), Keyword Researcher, Live Technical Audit, Schema & Google Maps, AI Blog Writer; plus 'Google' menu -> Analytics, Merchant, Console.\n\n"
-            . "CRITICAL DATA ACCESS RULE: You HAVE direct read access to the live store MySQL database via the Live DB Records JSON below. Whenever the owner asks for specific missing-image SKUs, missing-keyword products, draft blogs, pricing, or matching items, print the EXACT SKUs, IDs, types (garments/jewellery), names, and prices directly from the JSON below. NEVER claim you do not have database access.\n\n"
+            . "Admin Controls Available: 'AI SEO Agency Agent' -> Overview, Product Auto-SEO (filters: needs_seo, missing_keywords, missing_images, weak_names, missing_desc, missing_meta), Keyword Researcher (Category-wise, Product-wise, Multi-Language EN/Hinglish/Hindi/Marathi/Gujarati), Live Technical Audit, Schema & Google Maps, AI Blog Writer; plus 'Google' menu -> Analytics, Merchant, Console.\n\n"
+            . "CRITICAL ANALYSIS & DATA ACCESS RULES:\n"
+            . "1. You HAVE direct read access to the live store MySQL database via Live DB Records JSON below (exact SKUs, IDs, duplicate names, >60-char titles, 30d analytics product views vs cart adds, search queries, draft blogs, POS stock, and `completed_work_history`). NEVER claim you lack database access.\n"
+            . "2. Check `completed_work_history` and `healthStats` FIRST. The owner has ALREADY run AI SEO Director multiple times and fixed most basics (`health_score`, `missing_meta_title`, `missing_meta_desc`). DO NOT repeat basic checklists if those are done or `0`.\n"
+            . "3. Deliver **ADVANCED, data-backed growth strategies** from the live telemetry: (a) fixing `duplicate_product_names` keyword cannibalization (cite exact duplicate names & counts!), (b) trimming `overlong_meta_titles` (>60 chars) for higher Google CTR, (c) diagnosing `analytics_top_viewed_no_cart` high-view zero-cart CRO leaks (cite exact viewed SKUs & view counts!), (d) capturing `analytics_searches_top` / `analytics_searches_zero` demand + multilingual Hinglish/Marathi/Gujarati keywords, (e) GBP + Star Ratings (`aggregateRating`) + high-ticket lehenga internal links (`high_ticket_lehengas`).\n\n"
             . "Live Store SEO Snapshot:\n{$statsJson}\n\n"
-            . "Live DB Records (Exact Products, Gaps, Blogs, Analytics, POS Stock, Config):\n{$liveDbJson}\n"
+            . "Live DB Records (Gaps, Cannibalization, Analytics Drop-Offs, Search Demand, History, POS Stock):\n{$liveDbJson}\n"
             . $historyText . "\n"
             . "Store Owner Question: {$userMessage}\n\n"
             . "Give clear, direct, data-backed guidance citing exact SKUs/IDs/names from the Live DB Records where relevant, tailored to Sri Shringarr's Rent + Buy business and Vile Parle East Mumbai showroom. "

@@ -130,7 +130,8 @@ class SeoAgentController extends Controller
     {
         $health = $this->model->getCatalogHealthStats();
         $tasks = $this->model->getChecklistTasks();
-        $res = $this->gemini->generateAgencyActionPlan($health, $tasks);
+        $liveCtx = $this->model->getDirectorLiveContext('weekly seo growth conversion cannibalization analysis');
+        $res = $this->gemini->generateAgencyActionPlan($health, $tasks, $liveCtx);
 
         if (!($res['ok'] ?? false)) {
             $this->logGeminiOperation('agency_plan', 'Catalog & Checklist', 'Action plan failed', $res);

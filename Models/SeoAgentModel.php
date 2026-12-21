@@ -1472,6 +1472,106 @@ class SeoAgentModel
             }
         }
 
+        // Duplicate product names causing Google keyword cannibalization
+        $ctx['duplicate_product_names'] = ['total_affected_skus' => 0, 'top_groups' => []];
+        $rDup = @mysqli_query($this->db, "SELECT product_name, COUNT(*) AS cnt, GROUP_CONCAT(product_id ORDER BY product_id DESC SEPARATOR ',') AS ids FROM product WHERE TRIM(IFNULL(product_name,'')) <> '' GROUP BY product_name HAVING cnt > 1 ORDER BY cnt DESC LIMIT 12");
+        if ($rDup) {
+            while ($r = mysqli_fetch_assoc($rDup)) {
+                $ctx['duplicate_product_names']['top_groups'][] = [
+                    'name' => (string)$r['product_name'],
+                    'count' => (int)$r['cnt'],
+                    'sample_ids' => array_slice(explode(',', (string)$r['ids']), 0, 5),
+                ];
+            }
+        }
+        $rDupTot = @mysqli_query($this->db, "SELECT SUM(cnt) FROM (SELECT COUNT(*) AS cnt FROM product WHERE TRIM(IFNULL(product_name,'')) <> '' GROUP BY product_name HAVING cnt > 1) t");
+        if ($rDupTot && ($row = mysqli_fetch_row($rDupTot))) {
+            $ctx['duplicate_product_names']['total_affected_skus'] = (int)($row[0] ?? 0);
+        }
+
+        // Overlong meta titles (> 60 chars) truncating on Google SERPs
+        $ctx['overlong_meta_titles'] = ['count' => 0, 'sample' => []];
+        $rLongCnt = @mysqli_query($this->db, "SELECT (SELECT COUNT(*) FROM product WHERE CHAR_LENGTH(TRIM(IFNULL(meta_title,''))) > 60) + (SELECT COUNT(*) FROM garment_product WHERE CHAR_LENGTH(TRIM(IFNULL(meta_title,''))) > 60)");
+        if ($rLongCnt && ($row = mysqli_fetch_row($rLongCnt))) {
+            $ctx['overlong_meta_titles']['count'] = (int)($row[0] ?? 0);
+        }
+        $rLongSample = @mysqli_query($this->db, "SELECT 'garments' AS type, gproduct_id AS id, gproduct_code AS sku, meta_title, CHAR_LENGTH(meta_title) AS len FROM garment_product WHERE CHAR_LENGTH(TRIM(IFNULL(meta_title,''))) > 60 UNION ALL SELECT 'jewellery' AS type, product_id AS id, product_code AS sku, meta_title, CHAR_LENGTH(meta_title) AS len FROM product WHERE CHAR_LENGTH(TRIM(IFNULL(meta_title,''))) > 60 LIMIT 8");
+        if ($rLongSample) {
+            while ($r = mysqli_fetch_assoc($rLongSample)) {
+                $ctx['overlong_meta_titles']['sample'][] = $r;
+            }
+        }
+
+        // High-traffic viewed products with low/zero add-to-cart conversions (30d CRO leaks) — two fast passes
+        $ctx['analytics_top_viewed_no_cart'] = [];
+        $cartAddedSet = [];
+        $rCart = @mysqli_query($this->db, "SELECT DISTINCT target_id FROM analytics_events WHERE event_type = 'cart_add' AND target_id > 0 AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)");
+        if ($rCart) {
+            while ($rc = mysqli_fetch_row($rCart)) {
+                $cartAddedSet[(int)$rc[0]] = true;
+            }
+        }
+        $rViews = @mysqli_query($this->db, "SELECT target_id, target_type, COUNT(*) AS views FROM analytics_events WHERE event_type = 'product_view' AND target_id > 0 AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY target_id, target_type ORDER BY views DESC LIMIT 20");
+        if ($rViews) {
+            while ($r = mysqli_fetch_assoc($rViews)) {
+                $tid = (int)$r['target_id'];
+                if (isset($cartAddedSet[$tid])) continue;
+                $ttype = (stripos((string)$r['target_type'], 'garment') !== false) ? 'garments' : 'jewellery';
+                $prod = $this->getProductForSeo($tid, $ttype);
+                if (!$prod) {
+                    $altType = ($ttype === 'garments') ? 'jewellery' : 'garments';
+                    $prod = $this->getProductForSeo($tid, $altType);
+                    if ($prod) $ttype = $altType;
+                }
+                if (!$prod) continue;
+                $ctx['analytics_top_viewed_no_cart'][] = [
+                    'id' => $tid,
+                    'type' => $ttype,
+                    'views_30d' => (int)$r['views'],
+                    'name' => (string)($prod['name'] ?? "#{$tid}"),
+                    'sku' => (string)($prod['code'] ?? ''),
+                    'rent_price' => $prod['rent_price'] ?? '',
+                    'sales_price' => $prod['sales_price'] ?? '',
+                ];
+                if (count($ctx['analytics_top_viewed_no_cart']) >= 8) break;
+            }
+        }
+
+        // Storefront search demand & zero-result queries
+        $ctx['analytics_searches_top'] = [];
+        $ctx['analytics_searches_zero'] = [];
+        $rSrch = @mysqli_query($this->db, "SELECT query, COUNT(*) AS searches, MAX(results_count) AS max_results FROM analytics_searches WHERE TRIM(IFNULL(query,'')) <> '' GROUP BY query ORDER BY searches DESC LIMIT 10");
+        if ($rSrch) {
+            while ($r = mysqli_fetch_assoc($rSrch)) {
+                $item = ['query' => (string)$r['query'], 'searches' => (int)$r['searches'], 'results' => (int)$r['max_results']];
+                $ctx['analytics_searches_top'][] = $item;
+                if ((int)$r['max_results'] === 0) $ctx['analytics_searches_zero'][] = $item;
+            }
+        }
+
+        // Completed SEO Agent runs + checklist progress so AI avoids repeating basic advice
+        $ctx['completed_work_history'] = ['recent_actions' => [], 'checklist_done' => 0, 'checklist_total' => 0];
+        $rLogs = @mysqli_query($this->db, "SELECT action_type, COUNT(*) AS runs, SUM(CASE WHEN status IN ('success','fallback_success') THEN 1 ELSE 0 END) AS ok_runs, MAX(created_at) AS last_run FROM seo_agent_logs GROUP BY action_type ORDER BY last_run DESC LIMIT 15");
+        if ($rLogs) {
+            while ($r = mysqli_fetch_assoc($rLogs)) {
+                $ctx['completed_work_history']['recent_actions'][] = $r;
+            }
+        }
+        $rChk = @mysqli_query($this->db, "SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done_cnt FROM seo_agent_tasks");
+        if ($rChk && ($row = mysqli_fetch_assoc($rChk))) {
+            $ctx['completed_work_history']['checklist_done'] = (int)($row['done_cnt'] ?? 0);
+            $ctx['completed_work_history']['checklist_total'] = (int)($row['total'] ?? 0);
+        }
+
+        // High-ticket bridal lehengas for featured GBP & internal-link strategies
+        $ctx['high_ticket_lehengas'] = [];
+        $rHt = @mysqli_query($this->db, "SELECT gproduct_id AS id, gproduct_code AS sku, gproduct_name AS name, rent_price, sales_price FROM garment_product WHERE CAST(IFNULL(rent_price,'0') AS DECIMAL(10,2)) >= 12000 AND TRIM(IFNULL(gproduct_image,'')) <> '' ORDER BY CAST(rent_price AS DECIMAL(10,2)) DESC LIMIT 6");
+        if ($rHt) {
+            while ($r = mysqli_fetch_assoc($rHt)) {
+                $ctx['high_ticket_lehengas'][] = $r;
+            }
+        }
+
         // Dynamic SKU / keyword lookup from user's question
         $stopWords = array_flip(['what','which','where','when','show','list','find','tell','have','with','from','that','this','missing','images','image','keywords','keyword','products','product','mumbai','rental','rentals','rent','please','today','fix','make','should','about','your','store']);
         $tokens = preg_split('/[^a-zA-Z0-9._-]+/', $userMessage) ?: [];
