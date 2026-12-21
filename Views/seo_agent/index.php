@@ -735,14 +735,28 @@
                                 <div class="shadcn-card-body space-y-3">
                                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                                         <div class="sm:col-span-2">
-                                            <label class="block text-xs font-medium text-slate-700 mb-1">Category or Collection Page</label>
+                                            <label class="block text-xs font-medium text-slate-700 mb-1">Canonical Route (Category / Page)</label>
                                             <select id="catSeoSelect" class="shadcn-select">
-                                                <?php foreach ($categories as $c): ?>
-                                                    <option value="<?php echo htmlspecialchars($c['name']); ?>" data-type="<?php echo htmlspecialchars($c['parent_type'] === 'outfit' ? 'outfit' : 'jewellery'); ?>" <?php echo stripos($c['name'], 'Lehenga') !== false ? 'selected' : ''; ?>>
-                                                        <?php echo htmlspecialchars($c['name'] . ' — ' . ($c['parent_type'] === 'outfit' ? 'Outfit' : 'Jewellery')); ?>
-                                                    </option>
+                                                <?php
+                                                $groupedRoutes = [];
+                                                foreach (($canonicalRoutes ?? []) as $cr) {
+                                                    $groupedRoutes[$cr['group']][] = $cr;
+                                                }
+                                                foreach ($groupedRoutes as $grpName => $grpItems):
+                                                ?>
+                                                    <optgroup label="<?php echo htmlspecialchars($grpName); ?>">
+                                                        <?php foreach ($grpItems as $cr): ?>
+                                                            <option value="<?php echo htmlspecialchars($cr['slug']); ?>"
+                                                                data-label="<?php echo htmlspecialchars($cr['label']); ?>"
+                                                                data-page-type="<?php echo htmlspecialchars($cr['page_type']); ?>"
+                                                                data-type="<?php echo htmlspecialchars($cr['type']); ?>"
+                                                                <?php echo $cr['slug'] === '/bridal/lehenga-choli' ? 'selected' : ''; ?>>
+                                                                <?php echo htmlspecialchars($cr['label'] . ' (' . $cr['slug'] . ') ' . ($cr['is_saved'] ? '✓' : '')); ?>
+                                                            </option>
+                                                        <?php endforeach; ?>
+                                                    </optgroup>
                                                 <?php endforeach; ?>
-                                                <option value="__custom__" data-type="outfit">Custom Page / Local Landing Keyword...</option>
+                                                <option value="__custom__" data-label="" data-page-type="page" data-type="page">Custom Landing Page / Keyword...</option>
                                             </select>
                                             <input type="text" id="catSeoCustomInput" class="shadcn-input hidden mt-2" placeholder="e.g. Bridal Lehenga on Rent in Vile Parle Mumbai">
                                         </div>
@@ -751,6 +765,8 @@
                                             <select id="catSeoType" class="shadcn-select">
                                                 <option value="outfit">Outfit / Garment</option>
                                                 <option value="jewellery">Jewellery</option>
+                                                <option value="both">Both (Rent &amp; Buy)</option>
+                                                <option value="page">Storefront Page</option>
                                             </select>
                                         </div>
                                     </div>
@@ -780,6 +796,102 @@
                                     </div>
                                     <div id="catSeoResultBox" class="space-y-3 pt-2 text-xs"></div>
                                 </div>
+                            </div>
+                        </div>
+
+                        <?php
+                        $catSavedCount = count(array_filter($canonicalRoutes ?? [], fn($r) => !empty($r['is_saved'])));
+                        $catTotalCount = count($canonicalRoutes ?? []);
+                        ?>
+                        <!-- Batch All Canonical Categories & Core Pages SEO Runner -->
+                        <div class="shadcn-card">
+                            <div class="shadcn-card-header flex-wrap gap-3">
+                                <div class="flex items-center gap-2.5 flex-wrap">
+                                    <h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">All Canonical Categories &amp; Core Pages SEO</h2>
+                                    <span class="shadcn-badge" id="catCoverageBadge"><?php echo $catSavedCount . ' / ' . $catTotalCount; ?> Saved</span>
+                                </div>
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <select id="catRouteFilter" class="shadcn-select" style="width:185px;">
+                                        <option value="pending">Pending Only (<?php echo max(0, $catTotalCount - $catSavedCount); ?>)</option>
+                                        <option value="all">All Canonical Routes (<?php echo $catTotalCount; ?>)</option>
+                                        <option value="done">Already Saved (<?php echo $catSavedCount; ?>)</option>
+                                    </select>
+                                    <button type="button" class="shadcn-btn btn-cat-batch" data-target="5">
+                                        <i class="fa-solid fa-bolt text-xs"></i> Batch 5
+                                    </button>
+                                    <button type="button" class="shadcn-btn btn-cat-batch" data-target="15">Batch 15</button>
+                                    <button type="button" class="shadcn-btn shadcn-btn-primary btn-cat-batch" data-target="all">
+                                        <i class="fa-solid fa-wand-magic-sparkles text-xs"></i> Run All Remaining
+                                    </button>
+                                    <button type="button" id="btnStopCatBatch" class="shadcn-btn hidden">Stop</button>
+                                </div>
+                            </div>
+
+                            <div id="catBatchProgressWrap" class="hidden px-4 py-3 bg-slate-50 border-b border-slate-200">
+                                <div class="flex items-center justify-between text-xs text-slate-700 mb-1.5">
+                                    <span id="catBatchProgressText" class="font-medium">Preparing category SEO batch...</span>
+                                    <span id="catBatchProgressPct" class="font-mono text-slate-600">0%</span>
+                                </div>
+                                <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                                    <div id="catBatchProgressBar" class="h-full bg-slate-900 transition-all duration-300" style="width: 0%;"></div>
+                                </div>
+                            </div>
+
+                            <div id="catBatchLog" class="hidden px-4 py-3 bg-slate-900 text-slate-100 font-mono text-xs max-h-44 overflow-y-auto"></div>
+
+                            <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
+                                <table class="shadcn-table" style="table-layout:fixed; width:100%;">
+                                    <thead>
+                                        <tr>
+                                            <th style="width:40px;">#</th>
+                                            <th style="width:210px;">Canonical Route</th>
+                                            <th style="width:170px;">H1 &amp; Group</th>
+                                            <th style="width:210px;">Meta Title</th>
+                                            <th>Meta Description &amp; Keywords</th>
+                                            <th style="width:100px;">Status</th>
+                                            <th style="width:92px; text-align:right;">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="catRouteTableBody">
+                                        <?php foreach (($canonicalRoutes ?? []) as $crIdx => $cr): ?>
+                                            <?php $crStatus = !empty($cr['is_saved']) ? 'done' : 'pending'; ?>
+                                            <tr class="cat-route-row <?php echo $crStatus === 'done' && ($catTotalCount - $catSavedCount) > 0 ? 'hidden' : ''; ?>"
+                                                data-slug="<?php echo htmlspecialchars($cr['slug']); ?>"
+                                                data-page-type="<?php echo htmlspecialchars($cr['page_type']); ?>"
+                                                data-type="<?php echo htmlspecialchars($cr['type']); ?>"
+                                                data-label="<?php echo htmlspecialchars($cr['label']); ?>"
+                                                data-status="<?php echo $crStatus; ?>">
+                                                <td class="text-xs font-mono text-slate-500"><?php echo $crIdx + 1; ?></td>
+                                                <td>
+                                                    <div class="font-medium text-slate-900 truncate" title="<?php echo htmlspecialchars($cr['label']); ?>"><?php echo htmlspecialchars($cr['label']); ?></div>
+                                                    <code class="text-[11px] text-slate-500 break-all"><?php echo htmlspecialchars($cr['slug']); ?></code>
+                                                </td>
+                                                <td>
+                                                    <span class="shadcn-badge mb-1"><?php echo htmlspecialchars($cr['group']); ?></span>
+                                                    <div class="text-xs text-slate-700 clamp-2 cell-cat-h1"><?php echo htmlspecialchars($cr['h1'] ?: '—'); ?></div>
+                                                </td>
+                                                <td class="text-xs text-slate-700">
+                                                    <div class="clamp-2 cell-cat-title"><?php echo htmlspecialchars($cr['meta_title'] ?: '— missing —'); ?></div>
+                                                </td>
+                                                <td class="text-xs text-slate-600">
+                                                    <div class="clamp-2 cell-cat-desc"><?php echo htmlspecialchars($cr['meta_description'] ?: '— missing —'); ?></div>
+                                                </td>
+                                                <td class="cell-cat-status whitespace-nowrap">
+                                                    <?php if ($crStatus === 'done'): ?>
+                                                        <span class="shadcn-badge"><span class="status-dot status-dot-ok"></span>Done</span>
+                                                    <?php else: ?>
+                                                        <span class="shadcn-badge text-slate-500"><span class="status-dot status-dot-muted"></span>Pending</span>
+                                                    <?php endif; ?>
+                                                </td>
+                                                <td style="text-align:right;">
+                                                    <button type="button" class="shadcn-btn shadcn-btn-sm shadcn-btn-primary btn-run-single-route">
+                                                        <?php echo $crStatus === 'done' ? 'Re-run' : 'Generate'; ?>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
 
@@ -1690,7 +1802,7 @@
             finally { this.disabled = false; this.textContent = orig; }
         });
 
-        // 5. Category SEO
+        // 5. Category SEO + Batch Canonical Route Runner
         const catSeoSel = document.getElementById('catSeoSelect');
         const catSeoCustom = document.getElementById('catSeoCustomInput');
         catSeoSel.addEventListener('change', () => {
@@ -1702,22 +1814,45 @@
             }
         });
 
+        const syncCatRowInTable = (slug, d) => {
+            const row = Array.from(document.querySelectorAll('#catRouteTableBody tr.cat-route-row')).find(r => r.dataset.slug === slug);
+            if (!row) return;
+            row.dataset.status = 'done';
+            if (d.h1) row.querySelector('.cell-cat-h1').textContent = d.h1;
+            if (d.meta_title) row.querySelector('.cell-cat-title').textContent = d.meta_title;
+            if (d.meta_description) row.querySelector('.cell-cat-desc').textContent = d.meta_description;
+            row.querySelector('.cell-cat-status').innerHTML = '<span class="shadcn-badge"><span class="status-dot status-dot-ok"></span>Done</span>';
+            const actBtn = row.querySelector('.btn-run-single-route');
+            if (actBtn) { actBtn.textContent = 'Re-run'; actBtn.disabled = false; }
+            const allRows = Array.from(document.querySelectorAll('#catRouteTableBody tr.cat-route-row'));
+            const doneCnt = allRows.filter(r => r.dataset.status === 'done').length;
+            const badge = document.getElementById('catCoverageBadge');
+            if (badge) badge.textContent = `${doneCnt} / ${allRows.length} Saved`;
+        };
+
         document.getElementById('btnGenCatSeo').addEventListener('click', async function() {
             const orig = this.textContent; this.disabled = true; this.textContent = 'Generating...';
             try {
-                const catVal = (catSeoSel.value === '__custom__') ? catSeoCustom.value.trim() : catSeoSel.value;
+                const isCustom = (catSeoSel.value === '__custom__');
+                const opt = catSeoSel.options[catSeoSel.selectedIndex];
+                const catVal = isCustom ? catSeoCustom.value.trim() : (opt?.dataset.label || catSeoSel.value);
+                const canonicalSlug = isCustom ? '' : catSeoSel.value;
+                const pageType = isCustom ? 'page' : (opt?.dataset.pageType || 'category');
                 if (!catVal) throw new Error('Please choose a category or enter a page title.');
                 const res = await postAction('generateCategorySeo', {
                     category: catVal,
+                    url_slug: canonicalSlug,
+                    page_type: pageType,
                     type: document.getElementById('catSeoType').value,
                     city: document.getElementById('catSeoCity').value,
                     language: document.getElementById('catSeoLang').value,
                     save_to_db: document.getElementById('catSaveMeta').checked
                 });
                 const d = res.package || {};
+                if (res.saved && d.url_slug) syncCatRowInTable(d.url_slug, d);
                 document.getElementById('catSeoResultBox').innerHTML = `
                     <div class="p-3 rounded border border-slate-200 bg-slate-50 space-y-1.5">
-                        <div><strong>URL Slug:</strong> <code>/${escHtml(d.url_slug)}</code> ${res.saved ? '<span class="shadcn-badge">Saved to seo_meta</span>' : ''}</div>
+                        <div><strong>Canonical URL:</strong> <code>${escHtml(d.url_slug)}</code> ${res.saved ? '<span class="shadcn-badge">Saved to seo_meta</span>' : ''}</div>
                         <div><strong>H1:</strong> ${escHtml(d.h1)}</div>
                         <div><strong>Meta Title:</strong> ${escHtml(d.meta_title)}</div>
                         <div><strong>Meta Desc:</strong> ${escHtml(d.meta_description)}</div>
@@ -1731,6 +1866,133 @@
                 `;
             } catch (e) { alert(e.message); }
             finally { this.disabled = false; this.textContent = orig; }
+        });
+
+        const catFilterEl = document.getElementById('catRouteFilter');
+        const applyCatRouteFilter = () => {
+            const f = catFilterEl ? catFilterEl.value : 'all';
+            document.querySelectorAll('#catRouteTableBody tr.cat-route-row').forEach(r => {
+                const st = r.dataset.status || 'pending';
+                const show = (f === 'all') || (f === 'pending' && st !== 'done') || (f === 'done' && st === 'done');
+                r.classList.toggle('hidden', !show);
+            });
+        };
+        if (catFilterEl) catFilterEl.addEventListener('change', applyCatRouteFilter);
+
+        document.querySelectorAll('.btn-run-single-route').forEach(btn => {
+            btn.addEventListener('click', async function() {
+                const row = this.closest('tr.cat-route-row');
+                if (!row) return;
+                this.disabled = true; this.textContent = '...';
+                row.querySelector('.cell-cat-status').innerHTML = '<span class="shadcn-badge"><span class="status-dot status-dot-warn"></span>Processing</span>';
+                try {
+                    const res = await postAction('generateCategorySeo', {
+                        category: row.dataset.label,
+                        url_slug: row.dataset.slug,
+                        page_type: row.dataset.pageType,
+                        type: row.dataset.type,
+                        city: document.getElementById('catSeoCity').value,
+                        language: document.getElementById('catSeoLang').value,
+                        save_to_db: true
+                    });
+                    syncCatRowInTable(row.dataset.slug, res.package || {});
+                } catch (e) {
+                    row.querySelector('.cell-cat-status').innerHTML = '<span class="shadcn-badge">Error</span>';
+                    this.disabled = false; this.textContent = 'Retry';
+                    alert(e.message);
+                }
+            });
+        });
+
+        let stopCatBatchRequested = false;
+        const stopCatBtn = document.getElementById('btnStopCatBatch');
+        if (stopCatBtn) {
+            stopCatBtn.addEventListener('click', () => {
+                stopCatBatchRequested = true;
+                stopCatBtn.textContent = 'Stopping...';
+                stopCatBtn.disabled = true;
+            });
+        }
+
+        document.querySelectorAll('.btn-cat-batch').forEach(btn => {
+            btn.addEventListener('click', async function() {
+                const targetRaw = this.dataset.target;
+                const allPending = Array.from(document.querySelectorAll('#catRouteTableBody tr.cat-route-row[data-status="pending"]'));
+                if (allPending.length === 0) {
+                    alert('All canonical category and core page routes already have SEO saved! Use the filter dropdown to inspect or Re-run individual routes.');
+                    return;
+                }
+                const targetCount = targetRaw === 'all' ? allPending.length : Math.min(allPending.length, parseInt(targetRaw, 10) || 5);
+                const queue = allPending.slice(0, targetCount);
+
+                const logEl = document.getElementById('catBatchLog');
+                const progWrap = document.getElementById('catBatchProgressWrap');
+                const progBar = document.getElementById('catBatchProgressBar');
+                const progPct = document.getElementById('catBatchProgressPct');
+                const progText = document.getElementById('catBatchProgressText');
+
+                logEl.classList.remove('hidden');
+                progWrap.classList.remove('hidden');
+                logEl.textContent = `Starting parallel Gemini batch for ${queue.length} canonical route(s)...\n`;
+                progBar.style.width = '0%';
+                progPct.textContent = '0%';
+                progText.textContent = `Queued ${queue.length} route(s)...`;
+
+                stopCatBatchRequested = false;
+                document.querySelectorAll('.btn-cat-batch').forEach(b => b.disabled = true);
+                if (stopCatBtn) { stopCatBtn.classList.remove('hidden'); stopCatBtn.disabled = false; stopCatBtn.textContent = 'Stop'; }
+
+                let savedCount = 0;
+                let cursor = 0;
+                const city = document.getElementById('catSeoCity').value;
+                const language = document.getElementById('catSeoLang').value;
+
+                const runRouteChunk = async (chunkRows) => {
+                    const items = chunkRows.map(r => {
+                        r.querySelector('.cell-cat-status').innerHTML = '<span class="shadcn-badge"><span class="status-dot status-dot-warn"></span>Processing</span>';
+                        return { slug: r.dataset.slug, page_type: r.dataset.pageType, label: r.dataset.label, type: r.dataset.type };
+                    });
+                    const res = await postAction('optimizeCategoryRouteBatch', { items, city, language });
+                    for (const itemRes of (res.results || [])) {
+                        if (itemRes.ok) {
+                            savedCount++;
+                            syncCatRowInTable(itemRes.slug, itemRes);
+                            logEl.textContent += `  DONE [${itemRes.slug}] (${res.model}) -> ${itemRes.meta_title}\n`;
+                        } else {
+                            const errRow = chunkRows.find(r => r.dataset.slug === itemRes.slug);
+                            if (errRow) errRow.querySelector('.cell-cat-status').innerHTML = '<span class="shadcn-badge">Error</span>';
+                            logEl.textContent += `  ERR  [${itemRes.slug}] -> ${itemRes.error}\n`;
+                        }
+                    }
+                    logEl.scrollTop = logEl.scrollHeight;
+                    const pct = Math.min(100, Math.round((savedCount / Math.max(1, queue.length)) * 100));
+                    progBar.style.width = `${pct}%`;
+                    progPct.textContent = `${pct}%`;
+                    progText.textContent = `Saved ${savedCount} / ${queue.length} canonical route(s)`;
+                };
+
+                while (!stopCatBatchRequested && cursor < queue.length) {
+                    const batchSlice = queue.slice(cursor, cursor + 8);
+                    cursor += batchSlice.length;
+                    const chunks = batchSlice.length > 4 ? [batchSlice.slice(0, 4), batchSlice.slice(4, 8)] : [batchSlice];
+                    try {
+                        await Promise.allSettled(chunks.map(c => runRouteChunk(c)));
+                    } catch (e) {
+                        logEl.textContent += `  ERROR: ${e.message}\n`;
+                        break;
+                    }
+                }
+
+                if (!stopCatBatchRequested && savedCount === queue.length) {
+                    progBar.style.width = '100%';
+                    progPct.textContent = '100%';
+                    logEl.textContent += `Batch complete! Saved ${savedCount} canonical route SEO package(s).\n`;
+                } else if (stopCatBatchRequested) {
+                    logEl.textContent += `Stopped after ${savedCount} saved route(s).\n`;
+                }
+                document.querySelectorAll('.btn-cat-batch').forEach(b => b.disabled = false);
+                if (stopCatBtn) stopCatBtn.classList.add('hidden');
+            });
         });
 
         // 6. Live Technical URL Audit

@@ -345,26 +345,57 @@ class SeoGeminiService
         return $this->generate($prompt, true, 0.4, 60, 'smart');
     }
 
-    public function generateCategorySeoPackage(string $categoryName, string $type, string $targetCity = 'Mumbai', string $langMode = 'en_hinglish'): array
+    public function generateCategorySeoPackage(string $categoryName, string $type, string $targetCity = 'Mumbai', string $langMode = 'en_hinglish', string $canonicalSlug = ''): array
     {
         $langNote = $this->languageInstruction($langMode);
+        $slugRule = $canonicalSlug !== '' ? "Use exact URL slug '{$canonicalSlug}'." : 'lowercase-hyphen-slug';
         $prompt = $this->brandContext() . "\n"
-            . "Act as an On-Page & Multilingual Local SEO Expert. Generate a complete SEO landing page package for category '{$categoryName}' ({$type}) targeting {$targetCity} + pan-India:\n"
+            . "Act as an On-Page & Multilingual Local SEO Expert. Generate a complete SEO landing page package for '{$categoryName}' ({$type}, route: {$canonicalSlug}) targeting {$targetCity} + pan-India:\n"
             . "- Language Strategy for keywords & copy cues: {$langNote}\n\n"
             . "Return ONLY valid JSON with these exact keys:\n"
             . "{\n"
-            . "  \"url_slug\": \"lowercase-hyphen-slug\",\n"
-            . "  \"h1\": \"Compelling H1 heading including Rent & Buy\",\n"
-            . "  \"meta_title\": \"<= 60 chars SEO title with Rent & Buy | Sri Shringarr\",\n"
-            . "  \"meta_description\": \"140-155 chars CTA meta description\",\n"
+            . "  \"url_slug\": \"{$slugRule}\",\n"
+            . "  \"h1\": \"Compelling H1 heading including Rent & Buy where commercial\",\n"
+            . "  \"meta_title\": \"<= 60 chars SEO title ending with | Sri Shringarr\",\n"
+            . "  \"meta_description\": \"135-155 chars CTA meta description\",\n"
             . "  \"focus_keyword\": \"Primary keyword\",\n"
             . "  \"meta_keywords\": \"12-18 comma-separated English + Hinglish/regional search keywords matching the language strategy\",\n"
-            . "  \"intro_copy_html\": \"<p>...</p><p>...</p> (180-250 words helpful category copy mentioning occasions, styling, Vile Parle Mumbai showroom fittings, and pan-India delivery)\",\n"
+            . "  \"intro_copy_html\": \"<p>...</p><p>...</p> (180-250 words helpful page/category copy mentioning occasions, styling, Vile Parle East Mumbai showroom Tue-Sun 11 AM-8 PM closed Monday, WhatsApp +91 74004 13163, and pan-India delivery)\",\n"
             . "  \"faqs\": [{\"question\": \"...\", \"answer\": \"...\"}]\n"
             . "}\n"
             . "Include 4 high-intent rental & purchase FAQs.";
 
         return $this->generate($prompt, true, 0.4, 60, 'smart');
+    }
+
+    /**
+     * Optimize a batch of up to 5 canonical category/page routes in one Gemini call.
+     */
+    public function optimizeCategoriesBatch(array $routes, string $targetCity = 'Mumbai', string $langMode = 'en_hinglish'): array
+    {
+        if (empty($routes)) {
+            return ['ok' => false, 'error' => 'Empty category batch.'];
+        }
+        $langNote = $this->languageInstruction($langMode);
+        $routesJson = json_encode($routes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        $prompt = $this->brandContext() . "\n"
+            . "Act as a Senior E-Commerce SEO Specialist. Generate complete, unique on-page SEO packages for EVERY canonical route in this array.\n"
+            . "Target City: {$targetCity} + Pan-India delivery. Studio closed Mondays (open Tue-Sun 11 AM - 8 PM), WhatsApp +91 74004 13163.\n"
+            . "Language Strategy for `meta_keywords`: {$langNote}\n"
+            . "Input Routes JSON:\n{$routesJson}\n\n"
+            . "Rules:\n"
+            . "- Return ONLY valid JSON: {\"items\": [ ... ]} with one object per input route keeping its EXACT `slug` and `page_type`.\n"
+            . "- `meta_title`: <= 60 chars ending with `| Sri Shringarr` (include Rent & Buy on commercial pages).\n"
+            . "- `meta_description`: 135-155 chars compelling CTA mentioning Rent & Buy + Mumbai/India.\n"
+            . "- `h1`: Clear H1 matching Rent & Buy intent where applicable.\n"
+            . "- `focus_keyword`: 3-5 word primary keyword.\n"
+            . "- `meta_keywords`: 10-15 comma-separated keywords (English + requested languages).\n"
+            . "- `intro_copy_html`: 2 crisp paragraphs (<p>...</p><p>...</p>, ~120-160 words) describing the page/collection naturally.\n"
+            . "- `faqs`: 2 concise Q&A pairs [{\"question\":\"...\",\"answer\":\"...\"}].\n"
+            . "Schema per item: {\"slug\":\"/bridal/lehenga-choli\",\"page_type\":\"category\",\"h1\":\"...\",\"meta_title\":\"...\",\"meta_description\":\"...\",\"focus_keyword\":\"...\",\"meta_keywords\":\"...\",\"intro_copy_html\":\"...\",\"faqs\":[{\"question\":\"...\",\"answer\":\"...\"}]}";
+
+        return $this->generate($prompt, true, 0.35, 75, 'fast');
     }
 
     public function analyzeTechnicalCrawl(array $crawlMetrics): array

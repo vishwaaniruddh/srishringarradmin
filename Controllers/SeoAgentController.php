@@ -71,6 +71,7 @@ class SeoAgentController extends Controller
         $recommendations = $this->model->getSmartRecommendations($health);
         $tasks = $this->model->getChecklistTasks();
         $categories = $this->model->getCategoriesList();
+        $canonicalRoutes = $this->model->getCanonicalRouteCatalogWithStatus();
         $products = $this->model->getProductsNeedingSeo('needs_seo', 'all', '', 30);
         $keywords = $this->model->getSavedKeywords(50);
         $pageMetas = $this->model->getSavedPageMetas();
@@ -84,6 +85,7 @@ class SeoAgentController extends Controller
             'recommendations' => $recommendations,
             'tasks' => $tasks,
             'categories' => $categories,
+            'canonicalRoutes' => $canonicalRoutes,
             'products' => $products,
             'keywords' => $keywords,
             'pageMetas' => $pageMetas,
@@ -487,36 +489,48 @@ class SeoAgentController extends Controller
     public function generateCategorySeo(): void
     {
         $in = $this->getJsonInput();
-        $category = trim((string)($in['category'] ?? 'Lehenga Choli'));
+        $category = trim((string)($in['category'] ?? 'Bridal Lehenga Choli'));
+        $canonicalSlug = trim((string)($in['url_slug'] ?? ''));
+        $pageType = trim((string)($in['page_type'] ?? 'category'));
+        if (!in_array($pageType, ['category', 'page'], true)) $pageType = 'category';
         $type = trim((string)($in['type'] ?? 'outfit'));
         $city = trim((string)($in['city'] ?? 'Mumbai'));
         $langMode = trim((string)($in['language'] ?? 'en_hinglish'));
         $saveToDb = !empty($in['save_to_db']);
 
-        $res = $this->gemini->generateCategorySeoPackage($category, $type, $city, $langMode);
+        $res = $this->gemini->generateCategorySeoPackage($category, $type, $city, $langMode, $canonicalSlug);
         if (!($res['ok'] ?? false)) {
-            $this->logGeminiOperation('category_seo', $category, 'Category SEO failed', $res);
+            $this->logGeminiOperation('category_seo', $canonicalSlug ?: $category, 'Category SEO failed', $res);
             $this->json(['ok' => false, 'error' => $res['error'] ?? 'Gemini error'], 500);
         }
 
         $saved = false;
         $savedPayload = null;
+        $d = $res['data'];
+        $slug = $canonicalSlug !== ''
+            ? ('/' . ltrim($canonicalSlug, '/'))
+            : ('/' . ltrim((string)($d['url_slug'] ?? strtolower(str_replace(' ', '-', $category))), '/'));
+        if ($canonicalSlug === '/') $slug = '/';
+        $d['url_slug'] = $slug;
+
         if ($saveToDb) {
-            $d = $res['data'];
-            $slug = (string)($d['url_slug'] ?? strtolower(str_replace(' ', '-', $category)));
             $saved = $this->model->savePageMeta(
-                'category',
+                $pageType,
                 $slug,
                 (string)($d['meta_title'] ?? ''),
                 (string)($d['meta_description'] ?? ''),
                 (string)($d['meta_keywords'] ?? ''),
                 (string)($d['focus_keyword'] ?? ''),
-                92
+                92,
+                (string)($d['h1'] ?? ''),
+                (string)($d['intro_copy_html'] ?? ''),
+                is_array($d['faqs'] ?? null) ? $d['faqs'] : null
             );
             if ($saved) {
                 $savedPayload = [
-                    'page_type' => 'category',
+                    'page_type' => $pageType,
                     'url_slug' => $slug,
+                    'h1' => $d['h1'] ?? '',
                     'meta_title' => $d['meta_title'] ?? '',
                     'meta_description' => $d['meta_description'] ?? '',
                     'focus_keyword' => $d['focus_keyword'] ?? '',
@@ -526,8 +540,8 @@ class SeoAgentController extends Controller
 
         $this->logGeminiOperation(
             'category_seo',
-            $category,
-            ($res['data']['meta_title'] ?? 'Category SEO package') . ($saved ? ' [Saved to seo_meta]' : ''),
+            $slug,
+            ($d['meta_title'] ?? 'Category SEO package') . ($saved ? ' [Saved to seo_meta]' : ''),
             $res,
             $savedPayload,
             $saved ? 'seo_meta' : ''
@@ -535,8 +549,107 @@ class SeoAgentController extends Controller
 
         $this->json([
             'ok' => true,
-            'package' => $res['data'],
+            'package' => $d,
             'saved' => $saved,
+            'model' => $res['model'],
+            'used_fallback' => $res['used_fallback'] ?? false,
+            'tokens' => $res['tokens'],
+        ]);
+    }
+
+    public function optimizeCategoryRouteBatch(): void
+    {
+        $this->releaseSessionLock();
+        $in = $this->getJsonInput();
+        $items = is_array($in['items'] ?? null) ? array_slice($in['items'], 0, 5) : [];
+        $city = trim((string)($in['city'] ?? 'Mumbai'));
+        $langMode = trim((string)($in['language'] ?? 'en_hinglish'));
+
+        if (empty($items)) {
+            $this->json(['ok' => false, 'error' => 'No category/page routes selected.'], 400);
+        }
+
+        $catalogMap = [];
+        foreach ($this->model->getCanonicalRouteCatalog() as $cr) {
+            $catalogMap[$cr['slug']] = $cr;
+        }
+
+        $inputRoutes = [];
+        foreach ($items as $it) {
+            $slug = trim((string)($it['slug'] ?? ''));
+            if ($slug === '' || !isset($catalogMap[$slug])) continue;
+            $inputRoutes[] = $catalogMap[$slug];
+        }
+        if (empty($inputRoutes)) {
+            $this->json(['ok' => false, 'error' => 'No valid canonical routes in batch.'], 400);
+        }
+
+        $res = $this->gemini->optimizeCategoriesBatch($inputRoutes, $city, $langMode);
+        if (!($res['ok'] ?? false)) {
+            $this->logGeminiOperation('category_batch', count($inputRoutes) . ' routes', 'Batch category SEO failed', $res);
+            $this->json(['ok' => false, 'error' => $res['error'] ?? 'Gemini error'], 500);
+        }
+
+        $genItems = $res['data']['items'] ?? [];
+        $bySlug = [];
+        foreach ($genItems as $gi) {
+            if (!is_array($gi) || empty($gi['slug'])) continue;
+            $bySlug[trim((string)$gi['slug'])] = $gi;
+        }
+
+        $saved = 0;
+        $errors = 0;
+        $results = [];
+        foreach ($inputRoutes as $r) {
+            $slug = $r['slug'];
+            $d = $bySlug[$slug] ?? null;
+            if (!$d) {
+                $errors++;
+                $results[] = ['slug' => $slug, 'ok' => false, 'error' => 'Missing in Gemini batch output'];
+                continue;
+            }
+            $ok = $this->model->savePageMeta(
+                $r['page_type'],
+                $slug,
+                (string)($d['meta_title'] ?? ''),
+                (string)($d['meta_description'] ?? ''),
+                (string)($d['meta_keywords'] ?? ''),
+                (string)($d['focus_keyword'] ?? ''),
+                92,
+                (string)($d['h1'] ?? ''),
+                (string)($d['intro_copy_html'] ?? ''),
+                is_array($d['faqs'] ?? null) ? $d['faqs'] : null
+            );
+            if ($ok) {
+                $saved++;
+                $results[] = [
+                    'slug' => $slug,
+                    'ok' => true,
+                    'h1' => $d['h1'] ?? '',
+                    'meta_title' => $d['meta_title'] ?? '',
+                    'meta_description' => $d['meta_description'] ?? '',
+                    'meta_keywords' => $d['meta_keywords'] ?? '',
+                ];
+            } else {
+                $errors++;
+                $results[] = ['slug' => $slug, 'ok' => false, 'error' => 'DB save error'];
+            }
+        }
+
+        $this->logGeminiOperation(
+            'category_batch',
+            implode(', ', array_column($inputRoutes, 'slug')),
+            "Saved {$saved}/" . count($inputRoutes) . " canonical route SEO packages ({$langMode})",
+            $res,
+            ['saved' => $saved, 'errors' => $errors],
+            $saved > 0 ? 'seo_meta' : ''
+        );
+
+        $this->json([
+            'ok' => true,
+            'saved' => $saved,
+            'errors' => $errors,
+            'results' => $results,
             'model' => $res['model'],
             'used_fallback' => $res['used_fallback'] ?? false,
             'tokens' => $res['tokens'],

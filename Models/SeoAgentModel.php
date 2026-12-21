@@ -91,6 +91,25 @@ class SeoAgentModel
         if ((int)($cntRow['cnt'] ?? 0) === 0) {
             $this->seedChecklistTasks();
         }
+
+        // Ensure seo_meta has rich visible content columns for category/page SEO packages
+        $metaCols = [];
+        $mcRes = @mysqli_query($this->db, "SHOW COLUMNS FROM seo_meta");
+        if ($mcRes) {
+            while ($mc = mysqli_fetch_assoc($mcRes)) {
+                $metaCols[$mc['Field']] = true;
+            }
+        }
+        $metaAlters = [
+            'h1' => "ALTER TABLE seo_meta ADD COLUMN h1 VARCHAR(255) DEFAULT NULL AFTER focus_keyword",
+            'intro_copy_html' => "ALTER TABLE seo_meta ADD COLUMN intro_copy_html MEDIUMTEXT DEFAULT NULL AFTER h1",
+            'faqs_json' => "ALTER TABLE seo_meta ADD COLUMN faqs_json LONGTEXT DEFAULT NULL AFTER intro_copy_html",
+        ];
+        foreach ($metaAlters as $col => $ddl) {
+            if (!isset($metaCols[$col])) {
+                @mysqli_query($this->db, $ddl);
+            }
+        }
     }
 
     private function seedChecklistTasks(): void
@@ -735,9 +754,22 @@ class SeoAgentModel
         return $rows;
     }
 
-    public function savePageMeta(string $pageType, string $urlSlug, string $metaTitle, string $metaDesc, string $metaKeywords, string $focusKw, int $score = 90): bool
-    {
+    public function savePageMeta(
+        string $pageType,
+        string $urlSlug,
+        string $metaTitle,
+        string $metaDesc,
+        string $metaKeywords,
+        string $focusKw,
+        int $score = 90,
+        ?string $h1 = null,
+        ?string $introCopyHtml = null,
+        ?array $faqs = null
+    ): bool {
         if (!$this->db) return false;
+        @mysqli_set_charset($this->db, 'utf8mb4');
+        $faqsJson = !empty($faqs) ? json_encode($faqs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
+
         $chk = mysqli_prepare($this->db, "SELECT id FROM seo_meta WHERE page_type = ? AND url_slug = ? LIMIT 1");
         mysqli_stmt_bind_param($chk, "ss", $pageType, $urlSlug);
         mysqli_stmt_execute($chk);
@@ -747,18 +779,114 @@ class SeoAgentModel
 
         if ($existing) {
             $eid = (int)$existing['id'];
-            $upd = mysqli_prepare($this->db, "UPDATE seo_meta SET meta_title = ?, meta_description = ?, meta_keywords = ?, focus_keyword = ?, seo_score = ? WHERE id = ?");
-            mysqli_stmt_bind_param($upd, "ssssii", $metaTitle, $metaDesc, $metaKeywords, $focusKw, $score, $eid);
+            $upd = mysqli_prepare($this->db, "UPDATE seo_meta SET meta_title = ?, meta_description = ?, meta_keywords = ?, focus_keyword = ?, seo_score = ?, h1 = COALESCE(?, h1), intro_copy_html = COALESCE(?, intro_copy_html), faqs_json = COALESCE(?, faqs_json) WHERE id = ?");
+            mysqli_stmt_bind_param($upd, "ssssisssi", $metaTitle, $metaDesc, $metaKeywords, $focusKw, $score, $h1, $introCopyHtml, $faqsJson, $eid);
             $ok = @mysqli_stmt_execute($upd);
             mysqli_stmt_close($upd);
             return $ok;
         }
 
-        $ins = mysqli_prepare($this->db, "INSERT INTO seo_meta (page_type, entity_id, url_slug, meta_title, meta_description, meta_keywords, focus_keyword, seo_score) VALUES (?, NULL, ?, ?, ?, ?, ?, ?)");
-        mysqli_stmt_bind_param($ins, "ssssssi", $pageType, $urlSlug, $metaTitle, $metaDesc, $metaKeywords, $focusKw, $score);
+        $ins = mysqli_prepare($this->db, "INSERT INTO seo_meta (page_type, entity_id, url_slug, meta_title, meta_description, meta_keywords, focus_keyword, seo_score, h1, intro_copy_html, faqs_json) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        mysqli_stmt_bind_param($ins, "ssssssisss", $pageType, $urlSlug, $metaTitle, $metaDesc, $metaKeywords, $focusKw, $score, $h1, $introCopyHtml, $faqsJson);
         $ok = @mysqli_stmt_execute($ins);
         mysqli_stmt_close($ins);
         return $ok;
+    }
+
+    /**
+     * Authoritative map of all canonical category & core storefront routes matching client/src/routes & categories.js.
+     */
+    public function getCanonicalRouteCatalog(): array
+    {
+        return [
+            // Core Storefront Pages (15)
+            ['slug' => '/',                'page_type' => 'page', 'type' => 'page',      'group' => 'Core Pages', 'label' => 'Homepage'],
+            ['slug' => '/shop',            'page_type' => 'page', 'type' => 'both',      'group' => 'Core Pages', 'label' => 'Shop All Bridal Wear & Jewellery'],
+            ['slug' => '/bridal',          'page_type' => 'category', 'type' => 'outfit', 'group' => 'Core Pages', 'label' => 'All Bridal Wear & Outfits'],
+            ['slug' => '/jewellery',       'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Core Pages', 'label' => 'All Bridal & Heritage Jewellery'],
+            ['slug' => '/how-it-works',    'page_type' => 'page', 'type' => 'page',      'group' => 'Core Pages', 'label' => 'How Rental Works'],
+            ['slug' => '/about',           'page_type' => 'page', 'type' => 'page',      'group' => 'Core Pages', 'label' => 'About Sri Shringarr'],
+            ['slug' => '/contact',         'page_type' => 'page', 'type' => 'page',      'group' => 'Core Pages', 'label' => 'Contact & Mumbai Studio'],
+            ['slug' => '/faq',             'page_type' => 'page', 'type' => 'page',      'group' => 'Core Pages', 'label' => 'Rental FAQs'],
+            ['slug' => '/client-diary',    'page_type' => 'page', 'type' => 'page',      'group' => 'Core Pages', 'label' => 'Client Diary'],
+            ['slug' => '/testimonials',    'page_type' => 'page', 'type' => 'page',      'group' => 'Core Pages', 'label' => 'Customer Testimonials'],
+            ['slug' => '/blogs',           'page_type' => 'page', 'type' => 'page',      'group' => 'Core Pages', 'label' => 'Bridal Fashion Journal'],
+            ['slug' => '/shipping-policy', 'page_type' => 'page', 'type' => 'page',      'group' => 'Core Pages', 'label' => 'Shipping & Delivery Policy'],
+            ['slug' => '/return-policy',   'page_type' => 'page', 'type' => 'page',      'group' => 'Core Pages', 'label' => 'Return & Exchange Policy'],
+            ['slug' => '/privacy-policy',  'page_type' => 'page', 'type' => 'page',      'group' => 'Core Pages', 'label' => 'Privacy Policy'],
+            ['slug' => '/terms',           'page_type' => 'page', 'type' => 'page',      'group' => 'Core Pages', 'label' => 'Terms & Rental Policy'],
+
+            // Bridal Wear Categories (4)
+            ['slug' => '/bridal/lehenga-choli',        'page_type' => 'category', 'type' => 'outfit', 'group' => 'Bridal Wear', 'label' => 'Bridal Lehenga Choli'],
+            ['slug' => '/bridal/evening-gowns',        'page_type' => 'category', 'type' => 'outfit', 'group' => 'Bridal Wear', 'label' => 'Evening Gowns'],
+            ['slug' => '/bridal/indo-western-outfits', 'page_type' => 'category', 'type' => 'outfit', 'group' => 'Bridal Wear', 'label' => 'Indo-Western Outfits'],
+            ['slug' => '/bridal/trail-gowns',          'page_type' => 'category', 'type' => 'outfit', 'group' => 'Bridal Wear', 'label' => 'Trail & Infinity Gowns'],
+
+            // Jewellery Main Categories (14)
+            ['slug' => '/jewellery/necklace-sets',     'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Necklace Sets'],
+            ['slug' => '/jewellery/earrings',          'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Earrings'],
+            ['slug' => '/jewellery/damini-mathapatti', 'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Damini / Mathapatti'],
+            ['slug' => '/jewellery/bangles',           'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Bangles & Kadas'],
+            ['slug' => '/jewellery/tikka',             'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Maang Tikka'],
+            ['slug' => '/jewellery/hath-phool',        'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Hath Phool'],
+            ['slug' => '/jewellery/kamar-patta',       'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Kamar Patta'],
+            ['slug' => '/jewellery/borlas',            'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Borlas'],
+            ['slug' => '/jewellery/baju-bandh',        'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Baju Bandh'],
+            ['slug' => '/jewellery/bracelet',          'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Bracelet'],
+            ['slug' => '/jewellery/hair-accessories',  'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Hair Accessories'],
+            ['slug' => '/jewellery/payal-pag-pan',     'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Payal / Pag Pan'],
+            ['slug' => '/jewellery/pendant-set',       'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Pendant Set'],
+            ['slug' => '/jewellery/ring',              'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Jewellery Main', 'label' => 'Bridal Rings'],
+
+            // Jewellery Sub-Categories (16)
+            ['slug' => '/jewellery/necklace-sets/kundan',           'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Necklace Sub-Types', 'label' => 'Kundan Necklace Sets'],
+            ['slug' => '/jewellery/necklace-sets/american-diamond', 'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Necklace Sub-Types', 'label' => 'American Diamond Necklace Sets'],
+            ['slug' => '/jewellery/necklace-sets/vilandi-polki',    'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Necklace Sub-Types', 'label' => 'Vilandi / Polki Necklace Sets'],
+            ['slug' => '/jewellery/necklace-sets/antique',          'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Necklace Sub-Types', 'label' => 'Antique Gold Necklace Sets'],
+            ['slug' => '/jewellery/necklace-sets/south-indian-set', 'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Necklace Sub-Types', 'label' => 'South Indian Temple Necklace Sets'],
+            ['slug' => '/jewellery/necklace-sets/marathi-set',      'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Necklace Sub-Types', 'label' => 'Marathi Long Necklace Sets'],
+            ['slug' => '/jewellery/necklace-sets/long-set',         'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Necklace Sub-Types', 'label' => 'Long Bridal Necklace Sets'],
+            ['slug' => '/jewellery/necklace-sets/mala',             'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Necklace Sub-Types', 'label' => 'Bridal Mala Necklace Sets'],
+            ['slug' => '/jewellery/necklace-sets/imitation',        'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Necklace Sub-Types', 'label' => 'Imitation Necklace Sets'],
+            ['slug' => '/jewellery/earrings/kundan',                'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Earring Sub-Types',  'label' => 'Kundan Earrings'],
+            ['slug' => '/jewellery/earrings/antique',               'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Earring Sub-Types',  'label' => 'Antique Earrings'],
+            ['slug' => '/jewellery/earrings/vilandi',               'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Earring Sub-Types',  'label' => 'Vilandi Earrings'],
+            ['slug' => '/jewellery/earrings/diamond',               'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Earring Sub-Types',  'label' => 'American Diamond Earrings'],
+            ['slug' => '/jewellery/earrings/bugadi',                'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Earring Sub-Types',  'label' => 'Bugadi Marathi Earrings'],
+            ['slug' => '/jewellery/earrings/oxidized',              'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Earring Sub-Types',  'label' => 'Oxidized Earrings'],
+            ['slug' => '/jewellery/earrings/imitation',             'page_type' => 'category', 'type' => 'jewellery', 'group' => 'Earring Sub-Types',  'label' => 'Imitation Earrings'],
+        ];
+    }
+
+    public function getCanonicalRouteCatalogWithStatus(): array
+    {
+        $catalog = $this->getCanonicalRouteCatalog();
+        $savedMap = [];
+        if ($this->db) {
+            $res = @mysqli_query($this->db, "SELECT url_slug, page_type, meta_title, meta_description, meta_keywords, focus_keyword, h1, intro_copy_html, faqs_json, seo_score, updated_at FROM seo_meta WHERE page_type IN ('category','page','static')");
+            if ($res) {
+                while ($r = mysqli_fetch_assoc($res)) {
+                    $s = '/' . ltrim(trim((string)$r['url_slug']), '/');
+                    if ($s === '/index.php') $s = '/';
+                    if ($s === '/how-it-works.php') $s = '/how-it-works';
+                    $savedMap[$s] = $r;
+                }
+            }
+        }
+        foreach ($catalog as &$item) {
+            $meta = $savedMap[$item['slug']] ?? null;
+            $hasTitleDesc = $meta && trim((string)($meta['meta_title'] ?? '')) !== '' && trim((string)($meta['meta_description'] ?? '')) !== '';
+            $item['is_saved'] = (bool)$hasTitleDesc;
+            $item['meta_title'] = (string)($meta['meta_title'] ?? '');
+            $item['meta_description'] = (string)($meta['meta_description'] ?? '');
+            $item['meta_keywords'] = (string)($meta['meta_keywords'] ?? '');
+            $item['focus_keyword'] = (string)($meta['focus_keyword'] ?? '');
+            $item['h1'] = (string)($meta['h1'] ?? '');
+            $item['has_rich_copy'] = $meta && trim((string)($meta['intro_copy_html'] ?? '')) !== '';
+            $item['seo_score'] = (int)($meta['seo_score'] ?? 0);
+            $item['updated_at'] = (string)($meta['updated_at'] ?? '');
+        }
+        return $catalog;
     }
 
     public function getSavedPageMetas(): array
