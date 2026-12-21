@@ -77,10 +77,10 @@
                                     <input type="text" name="chatbot_welcome_message" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_welcome_message'] ?? 'Namaste! Welcome to Sri Shringarr Fashion Studio. Ask me about renting or buying bridal lehengas & Kundan jewellery.')); ?>">
                                 </div>
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                                    <div><label class="shadcn-label">Primary Phone</label><input type="text" name="chatbot_phone_1" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_phone_1'] ?? '+91-9324243011')); ?>"></div>
-                                    <div><label class="shadcn-label">Secondary Phone</label><input type="text" name="chatbot_phone_2" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_phone_2'] ?? '+91-7506628663')); ?>"></div>
-                                    <div><label class="shadcn-label">Concierge Email</label><input type="email" name="chatbot_email" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_email'] ?? 'rajanipodar@gmail.com')); ?>"></div>
-                                    <div><label class="shadcn-label">Studio Timings</label><input type="text" name="chatbot_hours" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_hours'] ?? 'Mon-Sun 11:00 AM - 8:30 PM')); ?>"></div>
+                                    <div><label class="shadcn-label">Primary Phone / WhatsApp</label><input type="text" name="chatbot_phone_1" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_phone_1'] ?? '+91-7400413163')); ?>"></div>
+                                    <div><label class="shadcn-label">Secondary Phone</label><input type="text" name="chatbot_phone_2" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_phone_2'] ?? '+91-9324243011')); ?>"></div>
+                                    <div><label class="shadcn-label">Concierge Email</label><input type="email" name="chatbot_email" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_email'] ?? 'support@srishringarr.com')); ?>"></div>
+                                    <div><label class="shadcn-label">Studio Timings</label><input type="text" name="chatbot_hours" class="shadcn-input" value="<?php echo htmlspecialchars((string)($ss['chatbot_hours'] ?? 'Tue-Sun 11:00 AM - 8:00 PM (Closed Monday)')); ?>"></div>
                                 </div>
                                 <div>
                                     <label class="shadcn-label">Showroom Address</label>

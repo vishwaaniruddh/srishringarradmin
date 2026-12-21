@@ -325,7 +325,7 @@
                                     </div>
                                     <div>
                                         <label class="shadcn-label">WhatsApp Concierge Number (with 91 country code)</label>
-                                        <input type="text" name="whatsapp_number" class="shadcn-input font-mono" value="<?php echo htmlspecialchars((string)($settings['whatsapp_number'] ?? '919324243011')); ?>">
+                                        <input type="text" name="whatsapp_number" class="shadcn-input font-mono" value="<?php echo htmlspecialchars((string)($settings['whatsapp_number'] ?? '917400413163')); ?>">
                                     </div>
                                     <div>
                                         <label class="shadcn-label">WhatsApp CTA Button Label</label>
@@ -333,7 +333,7 @@
                                     </div>
                                     <div>
                                         <label class="shadcn-label">Showroom Support Phone</label>
-                                        <input type="text" name="store_phone" class="shadcn-input" value="<?php echo htmlspecialchars((string)($settings['store_phone'] ?? '+91-9324243011')); ?>">
+                                        <input type="text" name="store_phone" class="shadcn-input" value="<?php echo htmlspecialchars((string)($settings['store_phone'] ?? '+91-7400413163')); ?>">
                                     </div>
                                 </div>
                                 <div>
@@ -351,7 +351,7 @@
                                     </div>
                                     <div>
                                         <label class="shadcn-label">Showroom Opening Hours</label>
-                                        <input type="text" name="store_hours" class="shadcn-input" value="<?php echo htmlspecialchars((string)($settings['store_hours'] ?? 'Mon-Sun 11:00 AM - 8:30 PM')); ?>">
+                                        <input type="text" name="store_hours" class="shadcn-input" value="<?php echo htmlspecialchars((string)($settings['store_hours'] ?? 'Tue-Sun 11:00 AM - 8:00 PM (Closed Monday)')); ?>">
                                     </div>
                                 </div>
                                 <div>

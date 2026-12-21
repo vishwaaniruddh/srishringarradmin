@@ -68,6 +68,32 @@ class CommerceController extends Controller {
             text_color VARCHAR(20) DEFAULT '#0f172a',
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        @mysqli_query($this->db, "CREATE TABLE IF NOT EXISTS site_settings (
+            setting_key VARCHAR(100) PRIMARY KEY,
+            setting_value TEXT,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $defaultSiteSettings = [
+            'theme_mode' => 'dark',
+            'whatsapp_number' => '917400413163',
+            'whatsapp_btn_label' => 'Inquire on WhatsApp',
+            'whatsapp_product_message' => 'Hello Sri Shringarr Fashion Studio, I am interested in "{product_name}" (SKU: {sku}, {price}). Link: {product_url}',
+            'whatsapp_floating_message' => 'Hi Sri Shringarr Studio! I would like to inquire about bridal outfits, jewellery rentals, or booking a studio trial.',
+            'store_phone' => '+91-7400413163',
+            'store_email' => 'support@srishringarr.com',
+            'store_hours' => 'Tue-Sun 11:00 AM - 8:00 PM (Closed Monday)',
+            'store_address' => 'Shyamkamal Building B/1, Office No. 104, 1st Floor, Agarwal Market, Vile Parle East, Mumbai - 400057',
+        ];
+        $seedStmt = @mysqli_prepare($this->db, "INSERT IGNORE INTO site_settings (setting_key, setting_value) VALUES (?, ?)");
+        if ($seedStmt) {
+            foreach ($defaultSiteSettings as $sk => $sv) {
+                mysqli_stmt_bind_param($seedStmt, "ss", $sk, $sv);
+                @mysqli_stmt_execute($seedStmt);
+            }
+            mysqli_stmt_close($seedStmt);
+        }
     }
 
     private function syncShippingConfigJson(): void {
@@ -263,16 +289,16 @@ class CommerceController extends Controller {
         $flash = '';
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $theme = ($_POST['theme_mode'] ?? 'dark') === 'light' ? 'light' : 'dark';
-            $waNum = preg_replace('/[^0-9]/', '', (string)($_POST['whatsapp_number'] ?? '919324243011')) ?: '919324243011';
+            $waNum = preg_replace('/[^0-9]/', '', (string)($_POST['whatsapp_number'] ?? '917400413163')) ?: '917400413163';
             $this->saveSiteSettings([
                 'theme_mode' => $theme,
                 'whatsapp_number' => $waNum,
                 'whatsapp_btn_label' => trim((string)($_POST['whatsapp_btn_label'] ?? 'Inquire on WhatsApp')),
                 'whatsapp_product_message' => trim((string)($_POST['whatsapp_product_message'] ?? '')),
                 'whatsapp_floating_message' => trim((string)($_POST['whatsapp_floating_message'] ?? '')),
-                'store_phone' => trim((string)($_POST['store_phone'] ?? '+91-9892971069')),
+                'store_phone' => trim((string)($_POST['store_phone'] ?? '+91-7400413163')),
                 'store_email' => trim((string)($_POST['store_email'] ?? 'support@srishringarr.com')),
-                'store_hours' => trim((string)($_POST['store_hours'] ?? 'Mon-Sat 11:00 AM - 8:00 PM')),
+                'store_hours' => trim((string)($_POST['store_hours'] ?? 'Tue-Sun 11:00 AM - 8:00 PM (Closed Monday)')),
                 'store_address' => trim((string)($_POST['store_address'] ?? '')),
                 'meta_pixel_id' => preg_replace('/[^0-9]/', '', (string)($_POST['meta_pixel_id'] ?? '')),
                 'google_ads_id' => trim((string)($_POST['google_ads_id'] ?? '')),

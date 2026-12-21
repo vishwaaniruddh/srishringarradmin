@@ -53,7 +53,7 @@ class EmailModel extends Model {
                 'badge_text' => 'PAYMENT CONFIRMED & PROCESSING',
                 'headline' => 'Thank You for Your Booking & Order!',
                 'subheading' => 'Your order <strong>#{ORDER_NUMBER}</strong> has been received and is being carefully prepared by our studio team.',
-                'footer_note' => 'For alterations or showroom pickup assistance at Vile Parle East, Mumbai, reply to this email or call +91-9324243011.',
+                'footer_note' => 'For alterations or showroom pickup assistance at Vile Parle East, Mumbai (open Tue-Sun 11 AM - 8 PM, closed Mondays), reply to this email or WhatsApp +91 74004 13163.',
                 'is_enabled' => 1,
             ],
             'order_processing' => [
@@ -93,7 +93,7 @@ class EmailModel extends Model {
                 'badge_text' => 'ORDER CANCELLED',
                 'headline' => 'Order #{ORDER_NUMBER} Has Been Cancelled',
                 'subheading' => 'Order <strong>#{ORDER_NUMBER}</strong> has been marked as cancelled. Any eligible refund will reflect within 5-7 business days.',
-                'footer_note' => 'Need help rebooking? Call +91-9324243011 or visit our Vile Parle East studio.',
+                'footer_note' => 'Need help rebooking? WhatsApp +91 74004 13163 or visit our Vile Parle East studio (Tue-Sun, closed Monday).',
                 'is_enabled' => 1,
             ],
             'welcome' => [

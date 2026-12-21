@@ -836,8 +836,8 @@ class SeoAgentController extends Controller
                 'name' => 'Sri Shringarr Fashion Studio',
                 'url' => 'https://srishringarr.com',
                 'image' => 'https://srishringarr.com/banners/rental-collection.jpg',
-                'telephone' => '+91-9324243011',
-                'email' => 'rajanipodar@gmail.com',
+                'telephone' => '+91-7400413163',
+                'email' => 'support@srishringarr.com',
                 'priceRange' => '₹₹-₹₹₹',
                 'address' => [
                     '@type' => 'PostalAddress',
@@ -848,11 +848,12 @@ class SeoAgentController extends Controller
                     'addressCountry' => 'IN',
                 ],
                 'areaServed' => ['Mumbai', 'Maharashtra', 'India'],
+                'openingHours' => 'Tu-Su 11:00-20:00',
                 'openingHoursSpecification' => [
                     '@type' => 'OpeningHoursSpecification',
-                    'dayOfWeek' => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+                    'dayOfWeek' => ['Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
                     'opens' => '11:00',
-                    'closes' => '20:30',
+                    'closes' => '20:00',
                 ],
             ];
         }
