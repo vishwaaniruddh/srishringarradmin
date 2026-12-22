@@ -911,6 +911,187 @@ class LeadsController extends Controller
             ]);
         }
 
+        if ($act === 'quick_update') {
+            if (!$this->db) $this->jsonOut(['ok' => false, 'error' => 'Database unavailable'], 500);
+            @mysqli_set_charset($this->db, 'utf8mb4');
+            $raw = json_decode((string)file_get_contents('php://input'), true);
+            $id = (int)($raw['id'] ?? $_POST['id'] ?? 0);
+            if ($id <= 0) $this->jsonOut(['ok' => false, 'error' => 'Invalid lead id'], 422);
+
+            $sets = [];
+            $types = '';
+            $params = [];
+
+            if (isset($raw['status']) && isset(self::STATUSES[(string)$raw['status']])) {
+                $sets[] = 'status = ?'; $types .= 's'; $params[] = (string)$raw['status'];
+            }
+            if (isset($raw['priority']) && in_array((string)$raw['priority'], ['low', 'normal', 'high'], true)) {
+                $sets[] = 'priority = ?'; $types .= 's'; $params[] = (string)$raw['priority'];
+            }
+            $editableCols = [
+                'name' => 150, 'phone' => 40, 'wa_number' => 40, 'email' => 150,
+                'location' => 120, 'assigned_to' => 80, 'event_date' => 48,
+                'budget' => 64, 'product_sku' => 64, 'subject' => 180,
+                'next_followup_at' => 48, 'notes' => 2000,
+            ];
+            foreach ($editableCols as $col => $maxLen) {
+                if (array_key_exists($col, $raw)) {
+                    $val = trim((string)$raw[$col]);
+                    if (function_exists('mb_substr')) $val = mb_substr($val, 0, $maxLen);
+                    $sets[] = "$col = ?"; $types .= 's'; $params[] = $val;
+                }
+            }
+            if (isset($raw['source']) && isset(self::SOURCES[(string)$raw['source']])) {
+                $sets[] = 'source = ?'; $types .= 's'; $params[] = (string)$raw['source'];
+            }
+
+            if (empty($sets)) {
+                $this->jsonOut(['ok' => false, 'error' => 'No valid fields provided'], 422);
+            }
+
+            $types .= 'i';
+            $params[] = $id;
+            $sql = 'UPDATE leads SET ' . implode(', ', $sets) . ' WHERE id = ? LIMIT 1';
+            $stmt = mysqli_prepare($this->db, $sql);
+            if (!$stmt) $this->jsonOut(['ok' => false, 'error' => mysqli_error($this->db)], 500);
+            mysqli_stmt_bind_param($stmt, $types, ...$params);
+            mysqli_stmt_execute($stmt);
+            mysqli_stmt_close($stmt);
+
+            $lead = mysqli_fetch_assoc(@mysqli_query($this->db, "SELECT * FROM leads WHERE id = $id LIMIT 1"));
+            $this->jsonOut(['ok' => true, 'lead' => $lead]);
+        }
+
+        if ($act === 'bulk_action') {
+            if (!$this->db) $this->jsonOut(['ok' => false, 'error' => 'Database unavailable'], 500);
+            @mysqli_set_charset($this->db, 'utf8mb4');
+            $raw = json_decode((string)file_get_contents('php://input'), true);
+            $ids = array_values(array_unique(array_filter(array_map('intval', (array)($raw['ids'] ?? [])), fn($v) => $v > 0)));
+            $operation = trim((string)($raw['operation'] ?? ''));
+            $value = trim((string)($raw['value'] ?? ''));
+
+            if (empty($ids)) $this->jsonOut(['ok' => false, 'error' => 'Select at least one lead first'], 422);
+            $ids = array_slice($ids, 0, 100);
+            $idList = implode(',', $ids);
+
+            if ($operation === 'set_status') {
+                if (!isset(self::STATUSES[$value])) $this->jsonOut(['ok' => false, 'error' => 'Invalid stage'], 422);
+                $esc = mysqli_real_escape_string($this->db, $value);
+                @mysqli_query($this->db, "UPDATE leads SET status = '$esc' WHERE id IN ($idList)");
+                $this->jsonOut(['ok' => true, 'affected' => mysqli_affected_rows($this->db), 'message' => 'Updated stage to ' . self::STATUSES[$value]]);
+            }
+
+            if ($operation === 'set_priority') {
+                if (!in_array($value, ['low', 'normal', 'high'], true)) $this->jsonOut(['ok' => false, 'error' => 'Invalid priority'], 422);
+                @mysqli_query($this->db, "UPDATE leads SET priority = '$value' WHERE id IN ($idList)");
+                $this->jsonOut(['ok' => true, 'affected' => mysqli_affected_rows($this->db), 'message' => "Updated priority to $value"]);
+            }
+
+            if ($operation === 'assign_caller') {
+                $esc = mysqli_real_escape_string($this->db, substr($value, 0, 80));
+                @mysqli_query($this->db, "UPDATE leads SET assigned_to = '$esc' WHERE id IN ($idList)");
+                $this->jsonOut(['ok' => true, 'affected' => mysqli_affected_rows($this->db), 'message' => $value !== '' ? "Assigned caller to $value" : 'Cleared assigned caller']);
+            }
+
+            if ($operation === 'delete') {
+                @mysqli_query($this->db, "DELETE FROM lead_responses WHERE lead_id IN ($idList)");
+                @mysqli_query($this->db, "DELETE FROM leads WHERE id IN ($idList)");
+                $this->jsonOut(['ok' => true, 'affected' => mysqli_affected_rows($this->db), 'message' => 'Deleted selected leads']);
+            }
+
+            if ($operation === 'ai_score') {
+                $gemini = new SeoGeminiService();
+                if (!$gemini->isConfigured()) {
+                    $this->jsonOut(['ok' => false, 'error' => 'Gemini API key is not configured'], 400);
+                }
+                $scoreIds = array_slice($ids, 0, 15);
+                $rows = [];
+                if ($r = @mysqli_query($this->db, "SELECT id, name, location, source, subject, message, last_response, event_date, budget, product_sku, status FROM leads WHERE id IN (" . implode(',', $scoreIds) . ")")) {
+                    while ($row = mysqli_fetch_assoc($r)) $rows[] = $row;
+                }
+                if (empty($rows)) $this->jsonOut(['ok' => true, 'affected' => 0, 'message' => 'No leads found']);
+
+                $prompt = "Score these Sri Shringarr bridal rental/purchase leads from 1-100 and write a short intent summary (max 140 chars) plus priority (high|normal|low).\n"
+                    . "Leads: " . json_encode($rows, JSON_UNESCAPED_UNICODE) . "\n\n"
+                    . "Respond ONLY JSON: {\"scores\":[{\"id\":1,\"score\":85,\"priority\":\"high\",\"summary\":\"...\"}]}";
+                $res = $gemini->generate($prompt, true, 0.2, 45, 'fast');
+                if (!$res['ok']) $this->jsonOut(['ok' => false, 'error' => $res['error'] ?? 'Gemini error'], 500);
+
+                $scored = 0;
+                foreach (($res['data']['scores'] ?? []) as $item) {
+                    $lid = (int)($item['id'] ?? 0);
+                    $sc  = max(1, min(100, (int)($item['score'] ?? 50)));
+                    $sum = trim((string)($item['summary'] ?? ''));
+                    $pri = in_array($item['priority'] ?? '', ['high', 'normal', 'low'], true) ? $item['priority'] : 'normal';
+                    if ($lid > 0) {
+                        $stmt = mysqli_prepare($this->db, "UPDATE leads SET ai_score = ?, ai_summary = ?, priority = ? WHERE id = ? LIMIT 1");
+                        if ($stmt) {
+                            mysqli_stmt_bind_param($stmt, 'issi', $sc, $sum, $pri, $lid);
+                            mysqli_stmt_execute($stmt);
+                            mysqli_stmt_close($stmt);
+                            $scored++;
+                        }
+                    }
+                }
+                $this->jsonOut(['ok' => true, 'affected' => $scored, 'message' => "AI scored $scored selected lead(s)"]);
+            }
+
+            $this->jsonOut(['ok' => false, 'error' => 'Unknown bulk operation'], 422);
+        }
+
+        if ($act === 'lookup_sku') {
+            $rawQuery = trim((string)($_GET['q'] ?? $_POST['q'] ?? ''));
+            if ($rawQuery === '') $this->jsonOut(['ok' => true, 'items' => []]);
+
+            $rawTokens = array_values(array_unique(array_filter(array_map('trim', preg_split('/[\s,;|]+/', $rawQuery)), fn($t) => strlen($t) >= 2)));
+            if (empty($rawTokens)) $rawTokens = [$rawQuery];
+
+            $tokens = [];
+            foreach (array_slice($rawTokens, 0, 4) as $tok) {
+                $tokens[] = $tok;
+                if (strpos($tok, '/') !== false) {
+                    $tokens[] = str_replace('/', '-', $tok);
+                    $baseTok = trim(explode('/', $tok)[0]);
+                    if (strlen($baseTok) >= 3) $tokens[] = $baseTok;
+                }
+            }
+            $tokens = array_values(array_unique($tokens));
+
+            $items = [];
+            $seenKeys = [];
+            try {
+                $pm = new \Models\ProductModel();
+                foreach (array_slice($tokens, 0, 8) as $tok) {
+                    $found = $pm->getProducts(['search' => $tok, 'limit' => 3]);
+                    foreach ($found as $p) {
+                        $key = ($p['type'] ?? 'p') . '_' . ($p['id'] ?? '');
+                        if (isset($seenKeys[$key])) continue;
+                        $seenKeys[$key] = true;
+                        $d = $p['details'] ?? [];
+                        $slugBase = strtolower(trim(preg_replace('/[^a-zA-Z0-9]+/', '-', (string)($p['name'] ?? 'product')), '-'));
+                        $items[] = [
+                            'id'          => (int)($p['id'] ?? 0),
+                            'name'        => (string)($p['name'] ?? ''),
+                            'code'        => (string)($p['code'] ?? ''),
+                            'type'        => (string)($p['type'] ?? ''),
+                            'category'    => (string)($d['category_name'] ?? ''),
+                            'rent_price'  => (float)($d['rent_price'] ?? 0),
+                            'sale_price'  => (float)($d['sale_price'] ?? 0),
+                            'deposit'     => (float)($d['deposit'] ?? 0),
+                            'quantity'    => (int)($d['quantity'] ?? 0),
+                            'image'       => (string)($d['image_path'] ?? ''),
+                            'url'         => 'https://srishringarr.com/product/' . ($slugBase !== '' ? $slugBase : 'bridal-item') . '-' . (int)($p['id'] ?? 0),
+                        ];
+                        if (count($items) >= 6) break 2;
+                    }
+                }
+            } catch (\Throwable $e) {
+                $this->jsonOut(['ok' => false, 'error' => $e->getMessage(), 'items' => []]);
+            }
+
+            $this->jsonOut(['ok' => true, 'items' => $items]);
+        }
+
         $this->jsonOut(['ok' => false, 'error' => 'Unknown ajax action'], 400);
     }
 
@@ -924,9 +1105,15 @@ class LeadsController extends Controller
 
         $statusFilter = trim((string)($_GET['status'] ?? 'all'));
         $sourceFilter = trim((string)($_GET['source'] ?? 'all'));
-        $search = trim((string)($_GET['q'] ?? ''));
-        $page = max(1, (int)($_GET['page'] ?? 1));
-        $perPage = 50;
+        $callerFilter = trim((string)($_GET['caller'] ?? 'all'));
+        $quickFilter  = trim((string)($_GET['quick'] ?? ''));
+        $viewMode     = trim((string)($_GET['view'] ?? 'table'));
+        if (!in_array($viewMode, ['table', 'kanban'], true)) $viewMode = 'table';
+
+        $search  = trim((string)($_GET['q'] ?? ''));
+        $page    = max(1, (int)($_GET['page'] ?? 1));
+        $perPage = (int)($_GET['per_page'] ?? 25);
+        if (!in_array($perPage, [25, 50, 100], true)) $perPage = 25;
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && $this->db) {
             @mysqli_set_charset($this->db, 'utf8mb4');
@@ -942,6 +1129,7 @@ class LeadsController extends Controller
                 $eventDate = trim((string)($_POST['event_date'] ?? ''));
                 $budget    = trim((string)($_POST['budget'] ?? ''));
                 $sku       = trim((string)($_POST['product_sku'] ?? ''));
+                $assigned  = trim((string)($_POST['assigned_to'] ?? ''));
                 $priority  = trim((string)($_POST['priority'] ?? 'normal'));
                 $message   = trim((string)($_POST['message'] ?? ''));
                 $firstResp = trim((string)($_POST['first_response'] ?? ''));
@@ -949,9 +1137,9 @@ class LeadsController extends Controller
                 if ($name !== '' && ($phone !== '' || $email !== '')) {
                     if (!isset(self::SOURCES[$source])) $source = 'manual';
                     if (!in_array($priority, ['low', 'normal', 'high'], true)) $priority = 'normal';
-                    $stmt = mysqli_prepare($this->db, "INSERT INTO leads (name, phone, email, location, source, subject, message, product_sku, event_date, budget, status, priority, last_response) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)");
+                    $stmt = mysqli_prepare($this->db, "INSERT INTO leads (name, phone, email, location, source, subject, message, product_sku, event_date, budget, assigned_to, status, priority, last_response) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)");
                     if ($stmt) {
-                        mysqli_stmt_bind_param($stmt, 'ssssssssssss', $name, $phone, $email, $location, $source, $subject, $message, $sku, $eventDate, $budget, $priority, $firstResp);
+                        mysqli_stmt_bind_param($stmt, 'sssssssssssss', $name, $phone, $email, $location, $source, $subject, $message, $sku, $eventDate, $budget, $assigned, $priority, $firstResp);
                         if (mysqli_stmt_execute($stmt)) {
                             $lid = (int)mysqli_insert_id($this->db);
                             if ($firstResp !== '') {
@@ -1056,13 +1244,21 @@ class LeadsController extends Controller
         }
 
         $kpis = [
-            'total' => 0, 'new' => 0, 'trials' => 0, 'converted' => 0, 'followup' => 0,
+            'total' => 0, 'new' => 0, 'contacted' => 0, 'trials' => 0, 'followup' => 0, 'converted' => 0, 'lost' => 0,
             'contactus_total' => 0, 'abandoned_total' => 0, 'gemini_configured' => false,
+            'dna_cnt' => 0, 'has_event_cnt' => 0, 'has_sku_cnt' => 0, 'unscored_cnt' => 0, 'high_priority_cnt' => 0,
         ];
         $gemini = new SeoGeminiService();
         $kpis['gemini_configured'] = $gemini->isConfigured();
 
+        $stageCounts = array_merge(['all' => 0], array_fill_keys(array_keys(self::STATUSES), 0));
+        $topSources = [];
+        $callerStats = [];
         $leads = [];
+        $kanbanColumns = [];
+        foreach (['new', 'contacted', 'trial_scheduled', 'follow_up', 'converted'] as $ks) {
+            $kanbanColumns[$ks] = [];
+        }
         $totalFilteredLeads = 0;
         $totalPages = 1;
         $contactHistory = [];
@@ -1071,17 +1267,47 @@ class LeadsController extends Controller
         if ($this->db) {
             @mysqli_set_charset($this->db, 'utf8mb4');
             if ($r = @mysqli_query($this->db, "SELECT COUNT(*) total,
-                SUM(CASE WHEN status = 'new' THEN 1 ELSE 0 END) new_cnt,
-                SUM(CASE WHEN status = 'trial_scheduled' THEN 1 ELSE 0 END) trial_cnt,
-                SUM(CASE WHEN status = 'follow_up' THEN 1 ELSE 0 END) fu_cnt,
-                SUM(CASE WHEN status = 'converted' THEN 1 ELSE 0 END) conv_cnt
+                SUM(status = 'new') new_cnt,
+                SUM(status = 'contacted') contacted_cnt,
+                SUM(status = 'trial_scheduled') trial_cnt,
+                SUM(status = 'follow_up') fu_cnt,
+                SUM(status = 'converted') conv_cnt,
+                SUM(status = 'lost') lost_cnt,
+                SUM(priority = 'high') high_cnt,
+                SUM(ai_score = 0) unscored_cnt,
+                SUM(TRIM(IFNULL(event_date,'')) != '') event_cnt,
+                SUM(TRIM(IFNULL(product_sku,'')) != '') sku_cnt,
+                SUM(LOWER(CONCAT(IFNULL(message,''), ' ', IFNULL(last_response,''))) REGEXP 'dna|did not answer|switch off|not reachable|not picking') dna_cnt
                 FROM leads")) {
-                $row = mysqli_fetch_assoc($r);
-                $kpis['total']     = (int)($row['total'] ?? 0);
-                $kpis['new']       = (int)($row['new_cnt'] ?? 0);
-                $kpis['trials']    = (int)($row['trial_cnt'] ?? 0);
-                $kpis['followup']  = (int)($row['fu_cnt'] ?? 0);
-                $kpis['converted'] = (int)($row['conv_cnt'] ?? 0);
+                $row = mysqli_fetch_assoc($r) ?: [];
+                $kpis['total']             = (int)($row['total'] ?? 0);
+                $kpis['new']               = (int)($row['new_cnt'] ?? 0);
+                $kpis['contacted']         = (int)($row['contacted_cnt'] ?? 0);
+                $kpis['trials']            = (int)($row['trial_cnt'] ?? 0);
+                $kpis['followup']          = (int)($row['fu_cnt'] ?? 0);
+                $kpis['converted']         = (int)($row['conv_cnt'] ?? 0);
+                $kpis['lost']              = (int)($row['lost_cnt'] ?? 0);
+                $kpis['high_priority_cnt'] = (int)($row['high_cnt'] ?? 0);
+                $kpis['unscored_cnt']      = (int)($row['unscored_cnt'] ?? 0);
+                $kpis['has_event_cnt']     = (int)($row['event_cnt'] ?? 0);
+                $kpis['has_sku_cnt']       = (int)($row['sku_cnt'] ?? 0);
+                $kpis['dna_cnt']           = (int)($row['dna_cnt'] ?? 0);
+
+                $stageCounts = [
+                    'all'             => $kpis['total'],
+                    'new'             => $kpis['new'],
+                    'contacted'       => $kpis['contacted'],
+                    'trial_scheduled' => $kpis['trials'],
+                    'follow_up'       => $kpis['followup'],
+                    'converted'       => $kpis['converted'],
+                    'lost'            => $kpis['lost'],
+                ];
+            }
+            if ($rs = @mysqli_query($this->db, "SELECT source, COUNT(*) cnt FROM leads GROUP BY source ORDER BY cnt DESC LIMIT 10")) {
+                while ($row = mysqli_fetch_assoc($rs)) $topSources[] = $row;
+            }
+            if ($rc = @mysqli_query($this->db, "SELECT assigned_to, COUNT(*) cnt FROM leads WHERE TRIM(IFNULL(assigned_to,'')) != '' GROUP BY assigned_to ORDER BY cnt DESC LIMIT 10")) {
+                while ($row = mysqli_fetch_assoc($rc)) $callerStats[] = $row;
             }
             if ($r = @mysqli_query($this->db, "SELECT COUNT(*) FROM contactus")) {
                 $kpis['contactus_total'] = (int)(mysqli_fetch_row($r)[0] ?? 0);
@@ -1092,31 +1318,63 @@ class LeadsController extends Controller
                 $kpis['abandoned_total'] = (int)(mysqli_fetch_row($r)[0] ?? 0);
             }
 
-            // Pipeline list with pagination
-            $where = ['1=1'];
-            if ($statusFilter !== 'all' && isset(self::STATUSES[$statusFilter])) {
-                $sEsc = mysqli_real_escape_string($this->db, $statusFilter);
-                $where[] = "status = '$sEsc'";
-            }
+            // Shared non-status filters
+            $baseWhere = ['1=1'];
             if ($sourceFilter !== 'all' && isset(self::SOURCES[$sourceFilter])) {
                 $srcEsc = mysqli_real_escape_string($this->db, $sourceFilter);
-                $where[] = "source = '$srcEsc'";
+                $baseWhere[] = "source = '$srcEsc'";
+            }
+            if ($callerFilter !== 'all' && $callerFilter !== '') {
+                $calEsc = mysqli_real_escape_string($this->db, $callerFilter);
+                $baseWhere[] = "assigned_to = '$calEsc'";
+            }
+            if ($quickFilter === 'has_event') {
+                $baseWhere[] = "TRIM(IFNULL(event_date,'')) != ''";
+            } elseif ($quickFilter === 'has_sku') {
+                $baseWhere[] = "TRIM(IFNULL(product_sku,'')) != ''";
+            } elseif ($quickFilter === 'unscored') {
+                $baseWhere[] = "ai_score = 0";
+            } elseif ($quickFilter === 'high_priority') {
+                $baseWhere[] = "priority = 'high'";
+            } elseif ($quickFilter === 'dna') {
+                $baseWhere[] = "LOWER(CONCAT(IFNULL(message,''), ' ', IFNULL(last_response,''))) REGEXP 'dna|did not answer|switch off|not reachable|not picking'";
             }
             if ($search !== '') {
                 $qEsc = mysqli_real_escape_string($this->db, $search);
-                $where[] = "(name LIKE '%$qEsc%' OR phone LIKE '%$qEsc%' OR wa_number LIKE '%$qEsc%' OR email LIKE '%$qEsc%' OR location LIKE '%$qEsc%' OR product_sku LIKE '%$qEsc%' OR subject LIKE '%$qEsc%' OR message LIKE '%$qEsc%' OR last_response LIKE '%$qEsc%')";
+                $baseWhere[] = "(name LIKE '%$qEsc%' OR phone LIKE '%$qEsc%' OR wa_number LIKE '%$qEsc%' OR email LIKE '%$qEsc%' OR location LIKE '%$qEsc%' OR product_sku LIKE '%$qEsc%' OR subject LIKE '%$qEsc%' OR message LIKE '%$qEsc%' OR last_response LIKE '%$qEsc%' OR assigned_to LIKE '%$qEsc%')";
             }
-            $whereSql = implode(' AND ', $where);
-            if ($cr = @mysqli_query($this->db, "SELECT COUNT(*) FROM leads WHERE $whereSql")) {
-                $totalFilteredLeads = (int)(mysqli_fetch_row($cr)[0] ?? 0);
-            }
-            $totalPages = max(1, (int)ceil($totalFilteredLeads / $perPage));
-            if ($page > $totalPages) $page = $totalPages;
-            $offset = ($page - 1) * $perPage;
 
-            if ($r = @mysqli_query($this->db, "SELECT * FROM leads WHERE $whereSql ORDER BY created_at DESC, id DESC LIMIT $perPage OFFSET $offset")) {
-                while ($row = mysqli_fetch_assoc($r)) {
-                    $leads[] = $row;
+            if ($viewMode === 'kanban') {
+                $baseWhereSql = implode(' AND ', $baseWhere);
+                foreach (array_keys($kanbanColumns) as $kStage) {
+                    $stEsc = mysqli_real_escape_string($this->db, $kStage);
+                    if ($rk = @mysqli_query($this->db, "SELECT * FROM leads WHERE $baseWhereSql AND status = '$stEsc' ORDER BY priority = 'high' DESC, created_at DESC, id DESC LIMIT 15")) {
+                        while ($row = mysqli_fetch_assoc($rk)) {
+                            $kanbanColumns[$kStage][] = $row;
+                        }
+                    }
+                }
+                if ($cr = @mysqli_query($this->db, "SELECT COUNT(*) FROM leads WHERE $baseWhereSql")) {
+                    $totalFilteredLeads = (int)(mysqli_fetch_row($cr)[0] ?? 0);
+                }
+            } else {
+                $where = $baseWhere;
+                if ($statusFilter !== 'all' && isset(self::STATUSES[$statusFilter])) {
+                    $sEsc = mysqli_real_escape_string($this->db, $statusFilter);
+                    $where[] = "status = '$sEsc'";
+                }
+                $whereSql = implode(' AND ', $where);
+                if ($cr = @mysqli_query($this->db, "SELECT COUNT(*) FROM leads WHERE $whereSql")) {
+                    $totalFilteredLeads = (int)(mysqli_fetch_row($cr)[0] ?? 0);
+                }
+                $totalPages = max(1, (int)ceil($totalFilteredLeads / $perPage));
+                if ($page > $totalPages) $page = $totalPages;
+                $offset = ($page - 1) * $perPage;
+
+                if ($r = @mysqli_query($this->db, "SELECT * FROM leads WHERE $whereSql ORDER BY created_at DESC, id DESC LIMIT $perPage OFFSET $offset")) {
+                    while ($row = mysqli_fetch_assoc($r)) {
+                        $leads[] = $row;
+                    }
                 }
             }
 
