@@ -184,12 +184,12 @@
                             <p class="text-xs text-slate-500 mt-1">Track trials, Instagram/Flyrobe/Justdial enquiries, SKU lookups, caller follow-ups, and Gemini WhatsApp replies in one workspace.</p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2 shrink-0">
-                            <button type="button" onclick="openVoiceAiModal()" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">
-                                <i class="fa-solid fa-microphone-lines"></i> Voice AI
+                            <a href="index.php?controller=voice_ai" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">
+                                <i class="fa-solid fa-microphone-lines"></i> Voice AI Studio
                                 <?php if (!empty($voiceStats['calls_total']) || !empty($voiceStats['appts_upcoming'])): ?>
                                     <span class="pill-count"><?php echo (int)($voiceStats['calls_total'] ?? 0); ?></span>
                                 <?php endif; ?>
-                            </button>
+                            </a>
                             <button type="button" onclick="toggleSection('ai-copilot-card')" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">
                                 <i class="fa-solid fa-wand-magic-sparkles"></i> AI Copilot
                             </button>
@@ -1145,7 +1145,10 @@
                 <div class="shadcn-card mb-0">
                     <div class="shadcn-card-header py-2.5 px-4">
                         <span class="font-semibold text-slate-900"><i class="fa-solid fa-headphones mr-1.5 text-slate-500"></i>AI Voice Calls, Recordings &amp; Trials</span>
-                        <button type="button" onclick="openVoiceAiModal()" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Voice AI Setup</button>
+                        <div class="flex gap-1.5">
+                            <button type="button" onclick="if(activeLeadId) window.location.href='index.php?controller=voice_ai&tab=console&lead_id=' + activeLeadId;" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm"><i class="fa-solid fa-microphone"></i> Test Call</button>
+                            <a href="index.php?controller=voice_ai&tab=calls" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">All Calls</a>
+                        </div>
                     </div>
                     <div class="shadcn-card-body p-3 space-y-3 text-xs">
                         <div id="drawer-appointments-box" class="hidden space-y-1.5"></div>

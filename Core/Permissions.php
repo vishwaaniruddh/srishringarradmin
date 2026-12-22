@@ -88,7 +88,7 @@ class Permissions {
         if ($c === 'dashboard' || $c === '') return 'view_dashboard';
         if ($c === 'user') return 'manage_users';
         if (in_array($c, ['setting', 'settings', 'email', 'chatbot', 'system'], true)) return 'manage_settings';
-        if (in_array($c, ['orders', 'leads', 'lead'], true)) return 'manage_orders';
+        if (in_array($c, ['orders', 'leads', 'lead', 'voice_ai', 'voiceai'], true)) return 'manage_orders';
         if (in_array($c, ['discount', 'coupon'], true)) return 'manage_discounts';
         if ($c === 'commerce') {
             return in_array($a, ['payment', 'storefront'], true) ? 'manage_settings' : 'manage_discounts';

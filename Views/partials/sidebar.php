@@ -609,6 +609,13 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                 </a>
             </li>
 
+            <li class="menu-item <?php echo in_array($currentController, ['voice_ai', 'voiceai']) ? 'active' : ''; ?>">
+                <a href="index.php?controller=voice_ai">
+                    <i class="fa-solid fa-microphone-lines item-icon"></i>
+                    <span class="item-text">Voice AI Studio</span>
+                </a>
+            </li>
+
             <li class="menu-item <?php echo $isCheckoutVisitors ? 'active' : ''; ?>">
                 <a href="index.php?controller=analytics&action=checkoutVisitors">
                     <i class="fa-solid fa-cart-shopping item-icon"></i>
