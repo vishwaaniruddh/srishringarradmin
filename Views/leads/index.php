@@ -18,6 +18,9 @@
         $statusFilter = $statusFilter ?? 'all';
         $sourceFilter = $sourceFilter ?? 'all';
         $search = $search ?? '';
+        $page = $page ?? 1;
+        $totalPages = $totalPages ?? 1;
+        $totalFilteredLeads = $totalFilteredLeads ?? count($leads);
 
         function leadWaUrl(string $phone, string $name = '', string $subject = ''): string {
             $digits = preg_replace('/\D+/', '', $phone);
@@ -121,9 +124,9 @@
                         </div>
                         <div class="shadcn-stat-card">
                             <div>
-                                <p class="text-[11px] font-medium uppercase tracking-wider text-slate-500">Trials Scheduled</p>
-                                <p class="text-2xl font-semibold text-slate-900 mt-1"><?php echo number_format((int)($kpis['trials'] ?? 0)); ?></p>
-                                <p class="text-[11px] text-slate-500 mt-0.5">Vile Parle Studio / Video Calls</p>
+                                <p class="text-[11px] font-medium uppercase tracking-wider text-slate-500">Trials &amp; Follow-Ups</p>
+                                <p class="text-2xl font-semibold text-slate-900 mt-1"><?php echo number_format((int)($kpis['trials'] ?? 0) + (int)($kpis['followup'] ?? 0)); ?></p>
+                                <p class="text-[11px] text-slate-500 mt-0.5"><?php echo number_format((int)($kpis['trials'] ?? 0)); ?> trials · <?php echo number_format((int)($kpis['followup'] ?? 0)); ?> follow-ups</p>
                             </div>
                             <div class="shadcn-icon-box"><i class="fa-solid fa-calendar-check"></i></div>
                         </div>
@@ -155,8 +158,11 @@
                                     <input type="text" name="phone" required placeholder="+91 98..." class="shadcn-input w-full">
                                 </div>
                                 <div>
-                                    <label class="block text-slate-600 font-medium mb-1">Email</label>
-                                    <input type="email" name="email" placeholder="riya@example.com" class="shadcn-input w-full">
+                                    <label class="block text-slate-600 font-medium mb-1">Email &amp; City / Location</label>
+                                    <div class="flex gap-2">
+                                        <input type="email" name="email" placeholder="Email" class="shadcn-input w-1/2">
+                                        <input type="text" name="location" placeholder="Andheri / Mumbai" class="shadcn-input w-1/2">
+                                    </div>
                                 </div>
                                 <div>
                                     <label class="block text-slate-600 font-medium mb-1">Lead Source</label>
@@ -286,10 +292,16 @@
                                                         <?php if (!empty($ld['phone'])): ?>
                                                             <div class="text-slate-700 mt-0.5"><i class="fa-solid fa-phone text-[10px] text-slate-400 mr-1"></i><?php echo htmlspecialchars((string)$ld['phone']); ?></div>
                                                         <?php endif; ?>
+                                                        <?php if (!empty($ld['location'])): ?>
+                                                            <div class="text-slate-500 text-[11px]"><i class="fa-solid fa-location-dot text-[10px] text-slate-400 mr-1"></i><?php echo htmlspecialchars((string)$ld['location']); ?></div>
+                                                        <?php endif; ?>
                                                         <?php if (!empty($ld['email'])): ?>
                                                             <div class="text-slate-500 text-[11px]"><?php echo htmlspecialchars((string)$ld['email']); ?></div>
                                                         <?php endif; ?>
-                                                        <div class="text-[10px] text-slate-400 mt-1"><?php echo htmlspecialchars(substr((string)$ld['created_at'], 0, 16)); ?></div>
+                                                        <div class="text-[10px] text-slate-400 mt-1">
+                                                            <?php echo htmlspecialchars(substr((string)$ld['created_at'], 0, 16)); ?>
+                                                            <?php if (!empty($ld['assigned_to'])): ?> · Caller: <?php echo htmlspecialchars((string)$ld['assigned_to']); ?><?php endif; ?>
+                                                        </div>
                                                     </td>
                                                     <td class="px-4 py-3">
                                                         <span class="shadcn-badge"><?php echo htmlspecialchars($sources[$ld['source']] ?? $ld['source']); ?></span>
@@ -375,6 +387,20 @@
                                     </tbody>
                                 </table>
                             </div>
+                            <?php if ($totalPages > 1): ?>
+                                <div class="px-4 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <span class="text-slate-500">Showing page <strong><?php echo $page; ?></strong> of <strong><?php echo $totalPages; ?></strong> (<?php echo number_format($totalFilteredLeads); ?> matching leads)</span>
+                                    <div class="flex items-center gap-1.5">
+                                        <?php $baseQs = 'index.php?controller=leads&tab=pipeline&status=' . rawurlencode($statusFilter) . '&source=' . rawurlencode($sourceFilter) . '&q=' . rawurlencode($search); ?>
+                                        <?php if ($page > 1): ?>
+                                            <a href="<?php echo $baseQs . '&page=' . ($page - 1); ?>" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">&larr; Prev</a>
+                                        <?php endif; ?>
+                                        <?php if ($page < $totalPages): ?>
+                                            <a href="<?php echo $baseQs . '&page=' . ($page + 1); ?>" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Next &rarr;</a>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                            <?php endif; ?>
                         </div>
 
                     <!-- TAB 2: WEBSITE CONTACT INBOX (contactus) -->
@@ -425,6 +451,20 @@
                                     </tbody>
                                 </table>
                             </div>
+                            <?php if ($totalPages > 1): ?>
+                                <div class="px-4 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <span class="text-slate-500">Showing page <strong><?php echo $page; ?></strong> of <strong><?php echo $totalPages; ?></strong> (<?php echo number_format($totalFilteredLeads); ?> matching leads)</span>
+                                    <div class="flex items-center gap-1.5">
+                                        <?php $baseQs = 'index.php?controller=leads&tab=pipeline&status=' . rawurlencode($statusFilter) . '&source=' . rawurlencode($sourceFilter) . '&q=' . rawurlencode($search); ?>
+                                        <?php if ($page > 1): ?>
+                                            <a href="<?php echo $baseQs . '&page=' . ($page - 1); ?>" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">&larr; Prev</a>
+                                        <?php endif; ?>
+                                        <?php if ($page < $totalPages): ?>
+                                            <a href="<?php echo $baseQs . '&page=' . ($page + 1); ?>" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Next &rarr;</a>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                            <?php endif; ?>
                         </div>
 
                     <!-- TAB 3: ABANDONED CHECKOUT RECOVERY -->
@@ -503,6 +543,20 @@
                                     </tbody>
                                 </table>
                             </div>
+                            <?php if ($totalPages > 1): ?>
+                                <div class="px-4 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <span class="text-slate-500">Showing page <strong><?php echo $page; ?></strong> of <strong><?php echo $totalPages; ?></strong> (<?php echo number_format($totalFilteredLeads); ?> matching leads)</span>
+                                    <div class="flex items-center gap-1.5">
+                                        <?php $baseQs = 'index.php?controller=leads&tab=pipeline&status=' . rawurlencode($statusFilter) . '&source=' . rawurlencode($sourceFilter) . '&q=' . rawurlencode($search); ?>
+                                        <?php if ($page > 1): ?>
+                                            <a href="<?php echo $baseQs . '&page=' . ($page - 1); ?>" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">&larr; Prev</a>
+                                        <?php endif; ?>
+                                        <?php if ($page < $totalPages): ?>
+                                            <a href="<?php echo $baseQs . '&page=' . ($page + 1); ?>" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Next &rarr;</a>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                            <?php endif; ?>
                         </div>
                     <?php endif; ?>
 
@@ -524,10 +578,20 @@
                 <button type="button" onclick="closeModal('excel-import-modal')" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Close</button>
             </div>
             <div class="p-5 overflow-y-auto flex-1 space-y-4 text-xs">
+                <!-- Quick 1-Click Google Sheet URL Sync -->
+                <div class="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                    <div class="font-semibold text-slate-900"><i class="fa-brands fa-google-drive mr-1.5"></i>1-Click Import Directly from Google Sheet</div>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input type="text" id="gsheet-url-input" value="https://docs.google.com/spreadsheets/d/1A_Fk7XvovTq9oFvlnAXEHGLZ8_RrYCiWxAQxGv20UVs/edit?gid=1851807477#gid=1851807477" placeholder="Paste Google Sheet URL (with ?gid=...)" class="shadcn-input flex-1 text-xs">
+                        <button type="button" id="btn-sync-gsheet" onclick="importFromGoogleSheetUrl()" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm">Sync Google Sheet</button>
+                    </div>
+                    <p class="text-[11px] text-slate-500">Automatically reads Date, NAME, NUMBER, WHATSAPP NUMBER, LOCATION, via, Inquiry details, followup, OCASSION DATE, Call 1-3 dates &amp; Callers, and Email — skipping blank template rows.</p>
+                </div>
+
                 <div class="flex flex-col sm:flex-row sm:items-center gap-3 p-4 rounded-lg bg-slate-50 border border-slate-200">
                     <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv,.ods" class="text-xs flex-1">
-                    <button type="button" id="btn-parse-sheet" onclick="parseExcelFile()" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm">
-                        Upload &amp; Preview Columns
+                    <button type="button" id="btn-parse-sheet" onclick="parseExcelFile()" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">
+                        Or Upload .XLSX / .CSV
                     </button>
                 </div>
 
@@ -646,21 +710,57 @@
 
         const FIELD_OPTIONS = [
             ['ignore', '-- Ignore Column --'],
+            ['created_at', 'Lead Date'],
             ['name', 'Name'],
-            ['phone', 'Phone / WhatsApp'],
+            ['phone', 'Phone / Number'],
+            ['wa_number', 'WhatsApp Number'],
             ['email', 'Email'],
-            ['source', 'Source / Channel'],
+            ['location', 'Location / City'],
+            ['source', 'Via / Source / Channel'],
             ['subject', 'Occasion / Subject'],
-            ['message', 'Enquiry Message'],
+            ['message', 'Inquiry Details / Message'],
             ['last_response', 'Customer Response / Reply'],
             ['status', 'Status / Stage'],
-            ['event_date', 'Event Date'],
+            ['event_date', 'Occasion / Event Date'],
             ['budget', 'Budget'],
             ['product_sku', 'Product SKU'],
-            ['next_followup_at', 'Follow-up Date'],
+            ['next_followup_at', 'Follow-up Note / Date'],
             ['priority', 'Priority'],
             ['notes', 'Internal Notes'],
+            ['call_1_date', 'Call 1 Date'],
+            ['caller_1', 'Caller 1'],
+            ['call_2_date', 'Call 2 Date'],
+            ['caller_2', 'Caller 2'],
+            ['call_3_date', 'Call 3 Date'],
+            ['caller_3', 'Caller 3'],
         ];
+
+        async function importFromGoogleSheetUrl() {
+            const urlEl = document.getElementById('gsheet-url-input');
+            const statusEl = document.getElementById('import-status-msg');
+            const btn = document.getElementById('btn-sync-gsheet');
+            if (!urlEl.value.trim()) return;
+            btn.disabled = true;
+            btn.textContent = 'Syncing Sheet...';
+            statusEl.classList.remove('hidden');
+            statusEl.textContent = 'Fetching Google Sheet tab & importing leads/responses...';
+
+            try {
+                const res = await fetch(`${LEADS_AJAX}&act=import_google_sheet`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sheet_url: urlEl.value.trim(), merge_duplicates: true }),
+                });
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || 'Google Sheet sync failed');
+                statusEl.innerHTML = `Google Sheet Synced: <strong>${data.inserted}</strong> new lead(s), updated <strong>${data.updated}</strong> existing, saved <strong>${data.responses_added}</strong> response entries. Reloading...`;
+                setTimeout(() => window.location.href = 'index.php?controller=leads&tab=pipeline', 900);
+            } catch (err) {
+                statusEl.textContent = err.message;
+                btn.disabled = false;
+                btn.textContent = 'Sync Google Sheet';
+            }
+        }
 
         function toggleSection(id) {
             document.getElementById(id)?.classList.toggle('hidden');

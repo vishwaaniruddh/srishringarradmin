@@ -14,24 +14,29 @@ class LeadsController extends Controller
 
     public const STATUSES = [
         'new'             => 'New',
-        'contacted'       => 'Contacted',
-        'trial_scheduled' => 'Trial Scheduled',
+        'contacted'       => 'Contacted / DNA',
+        'trial_scheduled' => 'Trial / Visit',
         'follow_up'       => 'Follow Up',
         'converted'       => 'Converted',
         'lost'            => 'Closed / Lost',
     ];
 
     public const SOURCES = [
-        'contact_form'      => 'Contact Form',
-        'studio_trial'      => 'Studio Trial',
-        'product_enquiry'   => 'Product Enquiry',
-        'checkout_recovery' => 'Checkout Recovery',
-        'excel_import'      => 'Excel / Sheet Import',
-        'whatsapp'          => 'WhatsApp Concierge',
-        'instagram'         => 'Instagram DM',
+        'instagram'         => 'Instagram / Ads',
+        'facebook'          => 'Facebook / Ads',
+        'flyrobe'           => 'Flyrobe Alliance',
+        'google'            => 'Google / Search',
         'justdial'          => 'Justdial',
         'wedmegood'         => 'WedMeGood',
+        'whatsapp'          => 'WhatsApp Concierge',
+        'contact_form'      => 'Contact Form',
+        'checkout_recovery' => 'Checkout Recovery',
+        'studio_trial'      => 'Studio Trial',
+        'product_enquiry'   => 'Product Enquiry',
+        'chatgpt_ai'        => 'ChatGPT / AI Ref',
+        'referral'          => 'Friend / Referral',
         'walk_in'           => 'Vile Parle Walk-in',
+        'excel_import'      => 'Excel / Sheet Import',
         'manual'            => 'Manual Entry',
     ];
 
@@ -59,14 +64,16 @@ class LeadsController extends Controller
             id INT AUTO_INCREMENT PRIMARY KEY,
             name VARCHAR(150) NOT NULL,
             phone VARCHAR(40) NOT NULL DEFAULT '',
+            wa_number VARCHAR(40) NOT NULL DEFAULT '',
             email VARCHAR(150) NOT NULL DEFAULT '',
+            location VARCHAR(120) NOT NULL DEFAULT '',
             source VARCHAR(50) NOT NULL DEFAULT 'contact_form',
             subject VARCHAR(180) NOT NULL DEFAULT '',
             message TEXT NULL,
             product_id INT NOT NULL DEFAULT 0,
             product_sku VARCHAR(64) NOT NULL DEFAULT '',
             product_name VARCHAR(255) NOT NULL DEFAULT '',
-            event_date VARCHAR(32) NOT NULL DEFAULT '',
+            event_date VARCHAR(48) NOT NULL DEFAULT '',
             budget VARCHAR(64) NOT NULL DEFAULT '',
             status VARCHAR(32) NOT NULL DEFAULT 'new',
             priority VARCHAR(16) NOT NULL DEFAULT 'normal',
@@ -75,17 +82,17 @@ class LeadsController extends Controller
             ai_score INT NOT NULL DEFAULT 0,
             ai_summary VARCHAR(255) NOT NULL DEFAULT '',
             last_response TEXT NULL,
-            next_followup_at VARCHAR(32) NOT NULL DEFAULT '',
+            next_followup_at VARCHAR(48) NOT NULL DEFAULT '',
             response_count INT NOT NULL DEFAULT 0,
             ip_address VARCHAR(64) NOT NULL DEFAULT '',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             INDEX idx_status (status),
             INDEX idx_source (source),
+            INDEX idx_phone (phone(20)),
             INDEX idx_created (created_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
-        // Upgrade older `leads` schema cleanly if created prior to AI & response columns
         $existingCols = [];
         if ($colRes = @mysqli_query($this->db, "SHOW COLUMNS FROM leads")) {
             while ($cr = mysqli_fetch_assoc($colRes)) {
@@ -93,10 +100,12 @@ class LeadsController extends Controller
             }
         }
         $alterCols = [
+            'wa_number'        => "ADD COLUMN wa_number VARCHAR(40) NOT NULL DEFAULT '' AFTER phone",
+            'location'         => "ADD COLUMN location VARCHAR(120) NOT NULL DEFAULT '' AFTER email",
             'ai_score'         => "ADD COLUMN ai_score INT NOT NULL DEFAULT 0",
             'ai_summary'       => "ADD COLUMN ai_summary VARCHAR(255) NOT NULL DEFAULT ''",
             'last_response'    => "ADD COLUMN last_response TEXT NULL",
-            'next_followup_at' => "ADD COLUMN next_followup_at VARCHAR(32) NOT NULL DEFAULT ''",
+            'next_followup_at' => "ADD COLUMN next_followup_at VARCHAR(48) NOT NULL DEFAULT ''",
             'response_count'   => "ADD COLUMN response_count INT NOT NULL DEFAULT 0",
         ];
         foreach ($alterCols as $col => $ddl) {
@@ -135,16 +144,52 @@ class LeadsController extends Controller
         return $d;
     }
 
-    private function normalizeStatus(?string $raw): string
+    private function normalizeSheetDate(?string $raw): ?string
     {
-        $v = strtolower(trim((string)$raw));
+        $s = trim((string)$raw);
+        if ($s === '') return null;
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}:\d{2}:\d{2}))?/', $s, $m)) {
+            $y = (int)$m[1];
+            if ($y >= 2000 && $y <= 2100 && checkdate((int)$m[2], (int)$m[3], $y)) {
+                return "{$m[1]}-{$m[2]}-{$m[3]} " . ($m[4] ?? '00:00:00');
+            }
+        }
+        if (preg_match('/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/', $s, $m)) {
+            $d = (int)$m[1];
+            $mo = (int)$m[2];
+            $y = (int)$m[3];
+            if ($y < 100) $y += 2000;
+            if ($mo > 12 && $d <= 12) {
+                [$d, $mo] = [$mo, $d];
+            }
+            if ($y >= 2000 && $y <= 2100 && $mo >= 1 && $mo <= 12 && $d >= 1 && $d <= 31 && checkdate($mo, $d, $y)) {
+                return sprintf('%04d-%02d-%02d 00:00:00', $y, $mo, $d);
+            }
+        }
+        return null;
+    }
+
+    private function normalizeStatus(?string $raw, string $inquiryText = ''): string
+    {
+        $v = strtolower(trim((string)$raw . ' ' . $inquiryText));
         if ($v === '') return 'new';
-        if (isset(self::STATUSES[$v])) return $v;
-        if (strpos($v, 'trial') !== false || strpos($v, 'visit') !== false || strpos($v, 'appoint') !== false) return 'trial_scheduled';
-        if (strpos($v, 'convert') !== false || strpos($v, 'won') !== false || strpos($v, 'booked') !== false || strpos($v, 'order') !== false || strpos($v, 'paid') !== false) return 'converted';
-        if (strpos($v, 'follow') !== false || strpos($v, 'pending') !== false || strpos($v, 'callback') !== false) return 'follow_up';
-        if (strpos($v, 'contact') !== false || strpos($v, 'called') !== false || strpos($v, 'replied') !== false) return 'contacted';
-        if (strpos($v, 'lost') !== false || strpos($v, 'closed') !== false || strpos($v, 'cancel') !== false || strpos($v, 'not int') !== false) return 'lost';
+        if (isset(self::STATUSES[strtolower(trim((string)$raw))])) return strtolower(trim((string)$raw));
+
+        if (strpos($v, 'not required') !== false || strpos($v, 'fake call') !== false || strpos($v, 'wrong number') !== false || strpos($v, 'cancelled') !== false) {
+            return 'lost';
+        }
+        if (strpos($v, 'booked') !== false || strpos($v, 'converted') !== false || strpos($v, 'paid') !== false || strpos($v, 'order done') !== false) {
+            return 'converted';
+        }
+        if (strpos($v, 'visited') !== false || strpos($v, 'will visit') !== false || strpos($v, 'selected outfits') !== false || strpos($v, 'trial') !== false) {
+            return 'trial_scheduled';
+        }
+        if (strpos($v, 'will revert') !== false || strpos($v, 'interested') !== false || strpos($v, 'followup') !== false || strpos($v, 'follow up') !== false || strpos($v, 'call after') !== false || strpos($v, 'callback') !== false || strpos($v, 'costmiz') !== false) {
+            return 'follow_up';
+        }
+        if (strpos($v, 'dna') !== false || strpos($v, 'switch off') !== false || strpos($v, 'busy') !== false || strpos($v, 'not available') !== false || strpos($v, 'no answer') !== false || strpos($v, 'called') !== false) {
+            return 'contacted';
+        }
         return 'new';
     }
 
@@ -153,35 +198,49 @@ class LeadsController extends Controller
         $v = strtolower(trim((string)$raw));
         if ($v === '') return 'excel_import';
         if (isset(self::SOURCES[$v])) return $v;
-        if (strpos($v, 'insta') !== false || strpos($v, 'ig') !== false) return 'instagram';
-        if (strpos($v, 'whats') !== false || strpos($v, 'wa') !== false) return 'whatsapp';
-        if (strpos($v, 'just') !== false || strpos($v, 'jd') !== false) return 'justdial';
+        if (strpos($v, 'fly') !== false || strpos($v, 'fyrobe') !== false) return 'flyrobe';
+        if (strpos($v, 'insta') !== false || strpos($v, 'inst ') !== false || $v === 'inst' || strpos($v, 'reel') !== false) return 'instagram';
+        if (strpos($v, 'fb') !== false || strpos($v, 'facebook') !== false || strpos($v, 'meta') !== false) return 'facebook';
+        if (strpos($v, 'google') !== false) return 'google';
+        if (strpos($v, 'just') !== false || $v === 'jd' || strpos($v, '/jd') !== false) return 'justdial';
         if (strpos($v, 'wedme') !== false) return 'wedmegood';
-        if (strpos($v, 'walk') !== false || strpos($v, 'store') !== false || strpos($v, 'studio') !== false) return 'walk_in';
+        if (strpos($v, 'chatgpt') !== false || strpos($v, 'chat gpt') !== false) return 'chatgpt_ai';
+        if (strpos($v, 'whats') !== false || strpos($v, 'wa ') !== false) return 'whatsapp';
+        if (strpos($v, 'friend') !== false || strpos($v, 'cousin') !== false || strpos($v, 'ref') !== false || strpos($v, 'sis') !== false || strpos($v, 'client') !== false || strpos($v, 'mua') !== false) return 'referral';
+        if (strpos($v, 'walk') !== false || strpos($v, 'store') !== false || strpos($v, 'board') !== false || strpos($v, 'boar') !== false) return 'walk_in';
+        if (strpos($v, 'website') !== false || strpos($v, 'online') !== false || strpos($v, 'net') !== false) return 'contact_form';
         if (strpos($v, 'trial') !== false) return 'studio_trial';
         if (strpos($v, 'checkout') !== false || strpos($v, 'abandon') !== false) return 'checkout_recovery';
-        if (strpos($v, 'contact') !== false || strpos($v, 'web') !== false) return 'contact_form';
         return 'excel_import';
     }
 
-    private function autoMapColumns(array $headers): array
+    private function autoMapColumns(array $headers, array $sampleRows = []): array
     {
         $map = [];
         $patterns = [
+            'created_at'       => ['date', 'created', 'timestamp', 'lead date'],
             'name'             => ['name', 'customer', 'bride', 'client', 'lead name', 'full name'],
-            'phone'            => ['phone', 'mobile', 'whatsapp', 'contact', 'number', 'tel'],
-            'email'            => ['email', 'mail', 'e-mail'],
-            'source'           => ['source', 'channel', 'platform', 'lead source', 'origin'],
-            'subject'          => ['occasion', 'subject', 'category', 'requirement type', 'interest'],
-            'message'          => ['message', 'enquiry', 'inquiry', 'requirement', 'query', 'looking for', 'details'],
-            'last_response'    => ['response', 'reply', 'feedback', 'customer response', 'conversation', 'outcome', 'remark', 'remarks'],
+            'phone'            => ['number', 'phone', 'mobile', 'contact', 'tel'],
+            'wa_number'        => ['whatsapp number', 'wa number', 'whatsapp no'],
+            'location'         => ['location', 'city', 'area', 'address'],
+            'source'           => ['via', 'source', 'channel', 'platform', 'lead source', 'origin'],
+            'subject'          => ['occasion', 'subject', 'category', 'interest'],
+            'message'          => ['inquiry details', 'enquiry details', 'inquiry', 'enquiry', 'message', 'requirement', 'looking for', 'details'],
+            'next_followup_at' => ['followup', 'follow up', 'follow-up', 'next call', 'callback'],
+            'event_date'       => ['ocassion date', 'occasion date', 'event date', 'wedding date', 'function date'],
+            'last_response'    => ['response', 'reply', 'feedback', 'customer response', 'outcome', 'remark', 'remarks'],
             'status'           => ['status', 'stage', 'lead status', 'state'],
-            'event_date'       => ['event date', 'wedding date', 'function date', 'date of event', 'date'],
             'budget'           => ['budget', 'price', 'amount', 'value'],
             'product_sku'      => ['sku', 'product', 'code', 'item'],
-            'next_followup_at' => ['followup', 'follow up', 'follow-up', 'next call', 'callback'],
             'priority'         => ['priority', 'hot', 'urgency'],
             'notes'            => ['note', 'notes', 'comment', 'comments', 'internal'],
+            'email'            => ['email', 'mail', 'e-mail'],
+            'call_1_date'      => ['call 1 date'],
+            'caller_1'         => ['caller 1', 'calling'],
+            'call_2_date'      => ['call 2 date'],
+            'caller_2'         => ['caller 2'],
+            'call_3_date'      => ['call 3 date'],
+            'caller_3'         => ['caller 3'],
         ];
 
         foreach ($headers as $idx => $h) {
@@ -197,17 +256,46 @@ class LeadsController extends Controller
                 }
             }
         }
+
+        // Detect unnamed trailing Email column (e.g. Col 20 in "whatsapp leads 1" sheet)
+        if (!in_array('email', $map, true) && !empty($sampleRows)) {
+            $colCount = count($headers);
+            for ($ci = 0; $ci < $colCount; $ci++) {
+                if (isset($map[(string)$ci])) continue;
+                $atHits = 0;
+                foreach (array_slice($sampleRows, 0, 25) as $sr) {
+                    $cell = trim((string)($sr[$ci] ?? ''));
+                    if ($cell !== '' && filter_var($cell, FILTER_VALIDATE_EMAIL)) {
+                        $atHits++;
+                    }
+                }
+                if ($atHits >= 2) {
+                    $map[(string)$ci] = 'email';
+                    break;
+                }
+            }
+        }
+
         return $map;
     }
 
-    private function insertResponseRow(int $leadId, string $channel, string $direction, string $message, string $recordedBy = 'Admin'): void
+    private function insertResponseRow(int $leadId, string $channel, string $direction, string $message, string $recordedBy = 'Admin', ?string $createdAt = null): void
     {
         if (!$this->db || $leadId <= 0 || trim($message) === '') return;
-        $stmt = mysqli_prepare($this->db, "INSERT INTO lead_responses (lead_id, channel, direction, message, recorded_by) VALUES (?, ?, ?, ?, ?)");
-        if ($stmt) {
-            mysqli_stmt_bind_param($stmt, 'issss', $leadId, $channel, $direction, $message, $recordedBy);
-            @mysqli_stmt_execute($stmt);
-            mysqli_stmt_close($stmt);
+        if ($createdAt !== null) {
+            $stmt = mysqli_prepare($this->db, "INSERT INTO lead_responses (lead_id, channel, direction, message, recorded_by, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+            if ($stmt) {
+                mysqli_stmt_bind_param($stmt, 'isssss', $leadId, $channel, $direction, $message, $recordedBy, $createdAt);
+                @mysqli_stmt_execute($stmt);
+                mysqli_stmt_close($stmt);
+            }
+        } else {
+            $stmt = mysqli_prepare($this->db, "INSERT INTO lead_responses (lead_id, channel, direction, message, recorded_by) VALUES (?, ?, ?, ?, ?)");
+            if ($stmt) {
+                mysqli_stmt_bind_param($stmt, 'issss', $leadId, $channel, $direction, $message, $recordedBy);
+                @mysqli_stmt_execute($stmt);
+                mysqli_stmt_close($stmt);
+            }
         }
         $lastEsc = mysqli_real_escape_string($this->db, $message);
         @mysqli_query($this->db, "UPDATE leads SET last_response = '$lastEsc', response_count = (SELECT COUNT(*) FROM lead_responses WHERE lead_id = $leadId) WHERE id = $leadId");
@@ -221,6 +309,266 @@ class LeadsController extends Controller
         return 'https://wa.me/' . $digits . '?text=' . rawurlencode($message);
     }
 
+    /**
+     * Reusable high-speed batch importer used by both Excel/CSV upload and Google Sheet URL sync.
+     */
+    public function importMappedRows(array $rows, array $mapping, bool $mergeDuplicates = true, string $defaultSource = 'excel_import'): array
+    {
+        if (!$this->db || empty($rows)) {
+            return ['ok' => false, 'error' => 'No rows supplied to import.'];
+        }
+        @mysqli_set_charset($this->db, 'utf8mb4');
+        @set_time_limit(120);
+
+        $fieldToIdx = [];
+        foreach ($mapping as $colIdx => $fieldName) {
+            if ($fieldName !== '' && $fieldName !== 'ignore') {
+                $fieldToIdx[$fieldName] = (int)$colIdx;
+            }
+        }
+
+        $existingByPhone = [];
+        $existingByEmail = [];
+        if ($mergeDuplicates) {
+            if ($r = @mysqli_query($this->db, "SELECT id, phone, wa_number, email FROM leads")) {
+                while ($row = mysqli_fetch_assoc($r)) {
+                    $np = $this->normalizePhone($row['phone']);
+                    if (strlen($np) >= 8) $existingByPhone[$np] = (int)$row['id'];
+                    $nwp = $this->normalizePhone($row['wa_number'] ?? '');
+                    if (strlen($nwp) >= 8 && !isset($existingByPhone[$nwp])) $existingByPhone[$nwp] = (int)$row['id'];
+                    $ne = strtolower(trim((string)$row['email']));
+                    if ($ne !== '') $existingByEmail[$ne] = (int)$row['id'];
+                }
+            }
+        }
+
+        $inserted = 0;
+        $updated = 0;
+        $responsesAdded = 0;
+        $skipped = 0;
+        $importedIds = [];
+
+        mysqli_begin_transaction($this->db);
+
+        $insStmt = mysqli_prepare($this->db, "INSERT INTO leads (name, phone, wa_number, email, location, source, subject, message, product_sku, event_date, budget, status, priority, notes, assigned_to, last_response, next_followup_at, response_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $updStmt = mysqli_prepare($this->db, "UPDATE leads SET
+            wa_number = CASE WHEN ? <> '' THEN ? ELSE wa_number END,
+            location = CASE WHEN ? <> '' THEN ? ELSE location END,
+            status = CASE WHEN ? <> 'new' THEN ? ELSE status END,
+            event_date = CASE WHEN ? <> '' THEN ? ELSE event_date END,
+            budget = CASE WHEN ? <> '' THEN ? ELSE budget END,
+            product_sku = CASE WHEN ? <> '' THEN ? ELSE product_sku END,
+            next_followup_at = CASE WHEN ? <> '' THEN ? ELSE next_followup_at END,
+            notes = CASE WHEN ? <> '' THEN ? ELSE notes END,
+            last_response = CASE WHEN ? <> '' THEN ? ELSE last_response END
+            WHERE id = ?");
+        $respStmt = mysqli_prepare($this->db, "INSERT INTO lead_responses (lead_id, channel, direction, message, recorded_by) VALUES (?, ?, ?, ?, ?)");
+
+        try {
+            foreach ($rows as $row) {
+                $val = static fn(string $f): string => isset($fieldToIdx[$f]) && isset($row[$fieldToIdx[$f]])
+                    ? trim((string)$row[$fieldToIdx[$f]])
+                    : '';
+
+                $name       = $val('name');
+                $phone      = $val('phone');
+                $waNumber   = $val('wa_number');
+                if ($phone === '' && $waNumber !== '') {
+                    $phone = $waNumber;
+                }
+                $email      = $val('email');
+                $location   = $val('location');
+                $viaRaw     = $val('source');
+                $inquiryRaw = $val('message');
+
+                // Skip empty checkbox-only template rows
+                if ($name === '' && $phone === '' && $email === '' && $inquiryRaw === '') {
+                    $skipped++;
+                    continue;
+                }
+                if ($name === '') {
+                    $name = $phone ?: ($email ?: 'WhatsApp Lead');
+                }
+
+                // Extract SKU codes if written in `via` or `Inquiry details` (e.g. "FM48013/3 fm5054/3", "FM5427-4")
+                $sku = $val('product_sku');
+                if ($sku === '' && preg_match_all('/\b(?:FM|YNL|EAR|B|K|T|NK|D|SE|SET)\s*[-_]?\s*\d{2,6}(?:[\/\-]\d+)?\b/i', $viaRaw . ' ' . $inquiryRaw, $skuMatches)) {
+                    $sku = strtoupper(implode(', ', array_unique(array_slice($skuMatches[0], 0, 3))));
+                }
+
+                // Resolve Source & Subject cleanly (handles sheets where `via` has "Lehenga"/"Jewellery" vs "insta"/"flyrobe")
+                $subject = $val('subject');
+                $source = $viaRaw !== '' ? $this->normalizeSource($viaRaw) : $defaultSource;
+                if ($subject === '') {
+                    if (stripos($viaRaw . ' ' . $inquiryRaw, 'lehenga') !== false) $subject = 'Bridal Lehenga';
+                    elseif (stripos($viaRaw . ' ' . $inquiryRaw, 'gown') !== false) $subject = 'Gowns / Reception Wear';
+                    elseif (stripos($viaRaw . ' ' . $inquiryRaw, 'jewel') !== false || stripos($viaRaw . ' ' . $inquiryRaw, 'kundan') !== false || stripos($viaRaw . ' ' . $inquiryRaw, 'choker') !== false) $subject = 'Bridal Jewellery';
+                    elseif ($viaRaw !== '' && $source === 'excel_import') $subject = $viaRaw;
+                    else $subject = 'Bridal Enquiry';
+                }
+
+                // Parse slash-separated inquiry + response trail (e.g. "will visit / dna / visited 10 june")
+                $explicitResp = $val('last_response');
+                $followupRaw  = $val('next_followup_at');
+                $eventDate    = $val('event_date');
+                $budget       = $val('budget');
+                if ($budget === '' && preg_match('/\b(\d+(?:\.\d+)?)\s*k\b/i', $followupRaw . ' ' . $inquiryRaw, $bm)) {
+                    $budget = '₹' . number_format((float)$bm[1] * 1000);
+                }
+                $notes = $val('notes');
+                $createdSql = $this->normalizeSheetDate($val('created_at')) ?? date('Y-m-d H:i:s');
+
+                // Build call timeline notes from Call 1..3 + Caller 1..3
+                $callLogs = [];
+                $lastCaller = '';
+                foreach ([1, 2, 3] as $ci) {
+                    $cDate = $val("call_{$ci}_date");
+                    $cWho  = $val("caller_{$ci}");
+                    if ($cWho !== '') $lastCaller = ucwords(strtolower($cWho));
+                    if ($cDate !== '' || $cWho !== '') {
+                        $callLogs[] = "Call {$ci}: " . trim($cDate . ($cWho !== '' ? " ({$cWho})" : ''));
+                    }
+                }
+
+                // Split slash-separated updates in `Inquiry details` into structured timeline items
+                $timelineToAdd = [];
+                $primaryMessage = $inquiryRaw;
+                $derivedLastResp = $explicitResp;
+                if ($inquiryRaw !== '' && strpos($inquiryRaw, '/') !== false && !preg_match('/\d+\/\d+/', $inquiryRaw)) {
+                    $segs = array_values(array_filter(array_map('trim', explode('/', $inquiryRaw)), static fn($s) => $s !== ''));
+                    if (count($segs) > 1) {
+                        $primaryMessage = $segs[0];
+                        for ($si = 1; $si < count($segs); $si++) {
+                            $timelineToAdd[] = ['excel_import', 'inbound', $segs[$si], $lastCaller ?: 'Sheet Import'];
+                        }
+                        if ($derivedLastResp === '') {
+                            $derivedLastResp = end($segs);
+                        }
+                    }
+                } elseif ($explicitResp !== '') {
+                    $timelineToAdd[] = ['excel_import', 'inbound', $explicitResp, $lastCaller ?: 'Sheet Import'];
+                }
+                if ($followupRaw !== '' && !in_array(strtolower($followupRaw), ['followup', 'follow up'], true)) {
+                    $timelineToAdd[] = ['note', 'internal', 'Follow-up note: ' . $followupRaw, $lastCaller ?: 'Sheet Import'];
+                    if ($derivedLastResp === '') $derivedLastResp = $followupRaw;
+                }
+                if (!empty($callLogs)) {
+                    $timelineToAdd[] = ['call', 'outbound', implode(' | ', $callLogs), $lastCaller ?: 'Caller Team'];
+                }
+
+                $statusRaw = $val('status');
+                $status = $this->normalizeStatus($statusRaw, $inquiryRaw . ' ' . $followupRaw);
+                if ($status === 'new' && $derivedLastResp !== '') {
+                    $status = 'contacted';
+                }
+
+                $priorityIn = strtolower($val('priority'));
+                $priority = in_array($priorityIn, ['high', 'normal', 'low'], true)
+                    ? $priorityIn
+                    : ((in_array($status, ['trial_scheduled', 'follow_up'], true) || $eventDate !== '' || stripos($followupRaw, 'interested') !== false) ? 'high' : 'normal');
+
+                $normPhone = $this->normalizePhone($phone);
+                $normWa    = $this->normalizePhone($waNumber);
+                $normEmail = strtolower($email);
+                $matchId = 0;
+                if ($mergeDuplicates) {
+                    if ($normPhone !== '' && isset($existingByPhone[$normPhone])) $matchId = $existingByPhone[$normPhone];
+                    elseif ($normWa !== '' && isset($existingByPhone[$normWa])) $matchId = $existingByPhone[$normWa];
+                    elseif ($normEmail !== '' && isset($existingByEmail[$normEmail])) $matchId = $existingByEmail[$normEmail];
+                }
+
+                if ($matchId > 0) {
+                    if ($updStmt) {
+                        mysqli_stmt_bind_param(
+                            $updStmt,
+                            'ssssssssssssssssssi',
+                            $waNumber, $waNumber,
+                            $location, $location,
+                            $status, $status,
+                            $eventDate, $eventDate,
+                            $budget, $budget,
+                            $sku, $sku,
+                            $followupRaw, $followupRaw,
+                            $notes, $notes,
+                            $derivedLastResp, $derivedLastResp,
+                            $matchId
+                        );
+                        @mysqli_stmt_execute($updStmt);
+                    }
+                    $updated++;
+                    $importedIds[] = $matchId;
+                    if ($respStmt && !empty($timelineToAdd)) {
+                        foreach ($timelineToAdd as [$ch, $dir, $msg, $by]) {
+                            mysqli_stmt_bind_param($respStmt, 'issss', $matchId, $ch, $dir, $msg, $by);
+                            if (@mysqli_stmt_execute($respStmt)) $responsesAdded++;
+                        }
+                        @mysqli_query($this->db, "UPDATE leads SET response_count = (SELECT COUNT(*) FROM lead_responses WHERE lead_id = $matchId) WHERE id = $matchId");
+                    }
+                } else {
+                    $respCnt = count($timelineToAdd);
+                    if ($insStmt) {
+                        mysqli_stmt_bind_param(
+                            $insStmt,
+                            'sssssssssssssssssis',
+                            $name, $phone, $waNumber, $email, $location, $source, $subject,
+                            $primaryMessage, $sku, $eventDate, $budget, $status, $priority,
+                            $notes, $lastCaller, $derivedLastResp, $followupRaw, $respCnt, $createdSql
+                        );
+                        if (@mysqli_stmt_execute($insStmt)) {
+                            $newId = (int)mysqli_insert_id($this->db);
+                            $inserted++;
+                            $importedIds[] = $newId;
+                            if (strlen($normPhone) >= 8) $existingByPhone[$normPhone] = $newId;
+                            if (strlen($normWa) >= 8) $existingByPhone[$normWa] = $newId;
+                            if ($normEmail !== '') $existingByEmail[$normEmail] = $newId;
+
+                            if ($respStmt && !empty($timelineToAdd)) {
+                                foreach ($timelineToAdd as [$ch, $dir, $msg, $by]) {
+                                    mysqli_stmt_bind_param($respStmt, 'issss', $newId, $ch, $dir, $msg, $by);
+                                    if (@mysqli_stmt_execute($respStmt)) $responsesAdded++;
+                                }
+                            }
+                        } else {
+                            $skipped++;
+                        }
+                    }
+                }
+            }
+
+            mysqli_commit($this->db);
+        } catch (\Throwable $e) {
+            mysqli_rollback($this->db);
+            return ['ok' => false, 'error' => 'Import transaction failed: ' . $e->getMessage()];
+        }
+
+        if ($insStmt) mysqli_stmt_close($insStmt);
+        if ($updStmt) mysqli_stmt_close($updStmt);
+        if ($respStmt) mysqli_stmt_close($respStmt);
+
+        return [
+            'ok'              => true,
+            'inserted'        => $inserted,
+            'updated'         => $updated,
+            'responses_added' => $responsesAdded,
+            'skipped'         => $skipped,
+            'lead_ids'        => array_slice($importedIds, 0, 20),
+        ];
+    }
+
+    public function parseGoogleSheetCsvUrl(string $rawUrl): ?string
+    {
+        $rawUrl = trim($rawUrl);
+        if (!preg_match('#docs\.google\.com/spreadsheets/d/([a-zA-Z0-9_-]+)#', $rawUrl, $m)) {
+            return null;
+        }
+        $sheetId = $m[1];
+        $gid = '0';
+        if (preg_match('/[#?&]gid=(\d+)/', $rawUrl, $gm)) {
+            $gid = $gm[1];
+        }
+        return "https://docs.google.com/spreadsheets/d/{$sheetId}/export?format=csv&gid={$gid}";
+    }
+
     public function template(): void
     {
         $spreadsheet = new Spreadsheet();
@@ -228,22 +576,16 @@ class LeadsController extends Controller
         $sheet->setTitle('Leads_and_Responses');
 
         $headers = [
-            'Name', 'Phone', 'Email', 'Source', 'Occasion', 'Product SKU',
-            'Event Date', 'Budget', 'Status', 'Enquiry Message',
-            'Customer Response', 'Follow-up Date', 'Notes',
+            'Date', 'Name', 'Number', 'WhatsApp Number', 'Location', 'Via',
+            'Occasion', 'Product SKU', 'Occasion Date', 'Budget', 'Status',
+            'Inquiry details', 'Customer Response', 'followup', 'Notes',
         ];
         $sampleRows = [
             [
-                'Riya Mehta', '9820112233', 'riya@example.com', 'Instagram DM',
-                'Bridal Lehenga Rental', 'FM5460-3', '2027-01-24', '25000',
-                'Trial Scheduled', 'Interested in orange bridal lehenga with Kundan choker set',
-                'Customer asked for Saturday 4 PM Vile Parle studio trial slot', '2026-12-26', 'High priority bride',
-            ],
-            [
-                'Ananya Joshi', '9819445566', '', 'WhatsApp Concierge',
-                'Sangeet Gown', 'FM5389-3', '2027-02-12', '12000',
-                'Follow Up', 'Looking for blue lehenga or pastel gown for sangeet',
-                'Shared catalog link; customer reviewing with mother and will reply tonight', '2026-12-24', 'Send AD jewellery pairing',
+                date('d/m/Y'), 'Riya Mehta', '919820112233', '', 'Andheri West', 'Instagram Ad',
+                'Bridal Lehenga', 'FM5460-3', '24 Jan 2027', '25000',
+                'Trial Scheduled', 'Interested in bridal red/orange lehenga',
+                'Confirmed Saturday 4 PM Vile Parle studio trial', '2026-12-26', 'High priority bride',
             ],
         ];
 
@@ -266,7 +608,7 @@ class LeadsController extends Controller
         }
         @mysqli_set_charset($this->db, 'utf8mb4');
 
-        // 1. Parse uploaded Excel/CSV file and return headers + column guesses + preview rows
+        // 1a. Parse uploaded Excel/CSV file
         if ($act === 'parse_sheet') {
             if (empty($_FILES['sheet']['tmp_name']) || !is_uploaded_file($_FILES['sheet']['tmp_name'])) {
                 $this->jsonOut(['ok' => false, 'error' => 'Please choose an .xlsx, .xls, or .csv file.'], 400);
@@ -285,7 +627,6 @@ class LeadsController extends Controller
                 $this->jsonOut(['ok' => false, 'error' => 'Could not read spreadsheet: ' . $e->getMessage()], 400);
             }
 
-            // Drop completely blank rows
             $cleanRows = [];
             foreach ($rawRows as $r) {
                 $joined = trim(implode('', array_map(static fn($c) => (string)$c, $r)));
@@ -299,7 +640,7 @@ class LeadsController extends Controller
 
             $headers = $cleanRows[0];
             $dataRows = array_slice($cleanRows, 1);
-            $autoMap = $this->autoMapColumns($headers);
+            $autoMap = $this->autoMapColumns($headers, $dataRows);
 
             $this->jsonOut([
                 'ok'         => true,
@@ -311,7 +652,55 @@ class LeadsController extends Controller
             ]);
         }
 
-        // 2. Confirm Excel/CSV import into `leads` + `lead_responses`
+        // 1b. Direct 1-click Google Sheet URL sync
+        if ($act === 'import_google_sheet') {
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+            $sheetUrl = trim((string)($body['sheet_url'] ?? ''));
+            $mergeDup = isset($body['merge_duplicates']) ? !empty($body['merge_duplicates']) : true;
+            $csvUrl = $this->parseGoogleSheetCsvUrl($sheetUrl);
+            if (!$csvUrl) {
+                $this->jsonOut(['ok' => false, 'error' => 'Invalid Google Sheets URL. Paste the full URL including ?gid=...'], 400);
+            }
+
+            $ch = curl_init($csvUrl);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_TIMEOUT        => 30,
+                CURLOPT_USERAGENT      => 'Mozilla/5.0 (compatible; SriShringarrAdmin/1.0)',
+            ]);
+            $csvContent = curl_exec($ch);
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $ct = (string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
+            unset($ch);
+
+            if ($httpCode !== 200 || $csvContent === false || stripos($ct, 'text/html') !== false) {
+                $this->jsonOut(['ok' => false, 'error' => "Google Sheet returned HTTP {$httpCode} ({$ct}). Ensure link sharing is enabled ('Anyone with the link can view') or export as CSV/XLSX and upload."], 400);
+            }
+
+            $tmpCsv = tempnam(sys_get_temp_dir(), 'ss_gsheet_');
+            file_put_contents($tmpCsv, $csvContent);
+            $fp = fopen($tmpCsv, 'r');
+            $headers = fgetcsv($fp) ?: [];
+            $dataRows = [];
+            while (($r = fgetcsv($fp)) !== false) {
+                if (trim((string)($r[1] ?? '')) !== '' || trim((string)($r[2] ?? '')) !== '' || trim((string)($r[3] ?? '')) !== '' || trim((string)($r[9] ?? '')) !== '') {
+                    $dataRows[] = $r;
+                }
+            }
+            fclose($fp);
+            @unlink($tmpCsv);
+
+            if (empty($headers) || empty($dataRows)) {
+                $this->jsonOut(['ok' => false, 'error' => 'Google Sheet tab has no valid lead rows.'], 400);
+            }
+
+            $autoMap = $this->autoMapColumns($headers, $dataRows);
+            $result = $this->importMappedRows($dataRows, $autoMap, $mergeDup, 'excel_import');
+            $this->jsonOut($result, !empty($result['ok']) ? 200 : 500);
+        }
+
+        // 2. Confirm manual column-mapped Excel/CSV import
         if ($act === 'confirm_import') {
             $body = json_decode((string)file_get_contents('php://input'), true);
             $rows = $body['rows'] ?? [];
@@ -319,150 +708,8 @@ class LeadsController extends Controller
             $mergeDuplicates = !empty($body['merge_duplicates']);
             $defaultSource = $this->normalizeSource((string)($body['default_source'] ?? 'excel_import'));
 
-            if (!is_array($rows) || empty($rows)) {
-                $this->jsonOut(['ok' => false, 'error' => 'No rows supplied to import.'], 400);
-            }
-
-            $fieldToIdx = [];
-            foreach ($mapping as $colIdx => $fieldName) {
-                if ($fieldName !== '' && $fieldName !== 'ignore') {
-                    $fieldToIdx[$fieldName] = (int)$colIdx;
-                }
-            }
-
-            // Index existing phones & emails for quick duplicate merge
-            $existingByPhone = [];
-            $existingByEmail = [];
-            if ($mergeDuplicates) {
-                if ($r = @mysqli_query($this->db, "SELECT id, phone, email FROM leads")) {
-                    while ($row = mysqli_fetch_assoc($r)) {
-                        $np = $this->normalizePhone($row['phone']);
-                        if (strlen($np) >= 8) $existingByPhone[$np] = (int)$row['id'];
-                        $ne = strtolower(trim((string)$row['email']));
-                        if ($ne !== '') $existingByEmail[$ne] = (int)$row['id'];
-                    }
-                }
-            }
-
-            $inserted = 0;
-            $updated = 0;
-            $responsesAdded = 0;
-            $skipped = 0;
-            $importedIds = [];
-
-            foreach ($rows as $row) {
-                $val = static fn(string $f): string => isset($fieldToIdx[$f]) && isset($row[$fieldToIdx[$f]])
-                    ? trim((string)$row[$fieldToIdx[$f]])
-                    : '';
-
-                $name       = $val('name');
-                $phone      = $val('phone');
-                $email      = $val('email');
-                $sourceRaw  = $val('source');
-                $source     = $sourceRaw !== '' ? $this->normalizeSource($sourceRaw) : $defaultSource;
-                $subject    = $val('subject') ?: 'Bridal Enquiry';
-                $message    = $val('message');
-                $response   = $val('last_response');
-                $status     = $this->normalizeStatus($val('status'));
-                $eventDate  = $val('event_date');
-                $budget     = $val('budget');
-                $sku        = $val('product_sku');
-                $followupAt = $val('next_followup_at');
-                $priorityIn = strtolower($val('priority'));
-                $priority   = in_array($priorityIn, ['high', 'normal', 'low'], true)
-                    ? $priorityIn
-                    : (($eventDate !== '' || $status === 'trial_scheduled') ? 'high' : 'normal');
-                $notes      = $val('notes');
-
-                if ($name === '' && $phone === '' && $email === '') {
-                    $skipped++;
-                    continue;
-                }
-                if ($name === '') {
-                    $name = $phone ?: $email;
-                }
-
-                // Auto-upgrade status from new -> contacted if sheet already has a customer response
-                if ($status === 'new' && $response !== '') {
-                    $status = 'contacted';
-                }
-
-                $normPhone = $this->normalizePhone($phone);
-                $normEmail = strtolower($email);
-                $matchId = 0;
-                if ($mergeDuplicates) {
-                    if ($normPhone !== '' && isset($existingByPhone[$normPhone])) {
-                        $matchId = $existingByPhone[$normPhone];
-                    } elseif ($normEmail !== '' && isset($existingByEmail[$normEmail])) {
-                        $matchId = $existingByEmail[$normEmail];
-                    }
-                }
-
-                if ($matchId > 0) {
-                    $stmt = mysqli_prepare($this->db, "UPDATE leads SET
-                        status = CASE WHEN ? <> 'new' THEN ? ELSE status END,
-                        event_date = CASE WHEN ? <> '' THEN ? ELSE event_date END,
-                        budget = CASE WHEN ? <> '' THEN ? ELSE budget END,
-                        product_sku = CASE WHEN ? <> '' THEN ? ELSE product_sku END,
-                        next_followup_at = CASE WHEN ? <> '' THEN ? ELSE next_followup_at END,
-                        notes = CASE WHEN ? <> '' THEN ? ELSE notes END
-                        WHERE id = ?");
-                    if ($stmt) {
-                        mysqli_stmt_bind_param(
-                            $stmt,
-                            'ssssssssssssi',
-                            $status, $status,
-                            $eventDate, $eventDate,
-                            $budget, $budget,
-                            $sku, $sku,
-                            $followupAt, $followupAt,
-                            $notes, $notes,
-                            $matchId
-                        );
-                        @mysqli_stmt_execute($stmt);
-                        mysqli_stmt_close($stmt);
-                    }
-                    if ($response !== '') {
-                        $this->insertResponseRow($matchId, 'excel_import', 'inbound', $response, 'Excel Import');
-                        $responsesAdded++;
-                    }
-                    $importedIds[] = $matchId;
-                    $updated++;
-                } else {
-                    $stmt = mysqli_prepare($this->db, "INSERT INTO leads (name, phone, email, source, subject, message, product_sku, event_date, budget, status, priority, notes, last_response, next_followup_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-                    if ($stmt) {
-                        mysqli_stmt_bind_param(
-                            $stmt,
-                            'ssssssssssssss',
-                            $name, $phone, $email, $source, $subject, $message, $sku,
-                            $eventDate, $budget, $status, $priority, $notes, $response, $followupAt
-                        );
-                        if (@mysqli_stmt_execute($stmt)) {
-                            $newId = (int)mysqli_insert_id($this->db);
-                            $inserted++;
-                            $importedIds[] = $newId;
-                            if ($normPhone !== '') $existingByPhone[$normPhone] = $newId;
-                            if ($normEmail !== '') $existingByEmail[$normEmail] = $newId;
-                            if ($response !== '') {
-                                $this->insertResponseRow($newId, 'excel_import', 'inbound', $response, 'Excel Import');
-                                $responsesAdded++;
-                            }
-                        } else {
-                            $skipped++;
-                        }
-                        mysqli_stmt_close($stmt);
-                    }
-                }
-            }
-
-            $this->jsonOut([
-                'ok'              => true,
-                'inserted'        => $inserted,
-                'updated'         => $updated,
-                'responses_added' => $responsesAdded,
-                'skipped'         => $skipped,
-                'lead_ids'        => array_slice($importedIds, 0, 20),
-            ]);
+            $res = $this->importMappedRows($rows, $mapping, $mergeDuplicates, $defaultSource);
+            $this->jsonOut($res, !empty($res['ok']) ? 200 : 400);
         }
 
         // 3. Lead Detail & Response Timeline
@@ -475,14 +722,12 @@ class LeadsController extends Controller
 
             $responses = [];
             if ($rr = @mysqli_query($this->db, "SELECT * FROM lead_responses WHERE lead_id = $id ORDER BY id DESC LIMIT 50")) {
-                while ($row = mysqli_fetch_assoc($rr)) {
-                    $responses[] = $row;
-                }
+                while ($row = mysqli_fetch_assoc($rr)) $responses[] = $row;
             }
             $this->jsonOut(['ok' => true, 'lead' => $lead, 'responses' => $responses]);
         }
 
-        // 4. Add response / call note / WhatsApp reply to lead timeline
+        // 4. Add response / call note / WhatsApp reply to timeline
         if ($act === 'add_response') {
             $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
             $leadId     = (int)($body['lead_id'] ?? 0);
@@ -518,7 +763,7 @@ class LeadsController extends Controller
             $this->jsonOut(['ok' => true, 'lead' => $lead, 'responses' => $responses]);
         }
 
-        // 5. AI Smart Reply & Conversion Action for a specific lead
+        // 5. AI Smart Reply for specific lead
         if ($act === 'ai_draft_reply') {
             $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
             $leadId = (int)($body['lead_id'] ?? $_GET['lead_id'] ?? 0);
@@ -529,7 +774,7 @@ class LeadsController extends Controller
             if (!$lead) $this->jsonOut(['ok' => false, 'error' => 'Lead not found'], 404);
 
             $history = [];
-            if ($rr = @mysqli_query($this->db, "SELECT channel, direction, message, created_at FROM lead_responses WHERE lead_id = $leadId ORDER BY id DESC LIMIT 8")) {
+            if ($rr = @mysqli_query($this->db, "SELECT channel, direction, message, recorded_by, created_at FROM lead_responses WHERE lead_id = $leadId ORDER BY id DESC LIMIT 8")) {
                 while ($row = mysqli_fetch_assoc($rr)) $history[] = $row;
             }
 
@@ -540,9 +785,11 @@ class LeadsController extends Controller
 
             $prompt = "You are the Bridal Sales Concierge AI for Sri Shringarr Fashion Studio (Vile Parle East, Mumbai — Shyamkamal Building B/1, Flat 104, Agarwal Market, Open Tue–Sun 11 AM–8 PM, Closed Monday, WhatsApp +91 74004 13163).\n"
                 . "We Rent & Sell luxury bridal lehengas, evening gowns, Indo-western outfits, Kundan, Polki, American Diamond & Temple bridal jewellery (custom-fitted, sanitized, pan-India delivery).\n\n"
-                . "Analyze this lead & response history and craft a warm, high-converting response:\n"
+                . "Note studio shorthand: 'DNA' = Did Not Answer; 'sider lehenga' = bridesmaid/family lehenga; 'costmizion' = customization.\n"
+                . "Analyze this lead & response history and craft a warm, high-converting WhatsApp reply:\n"
                 . json_encode([
                     'name'             => $lead['name'],
+                    'location'         => $lead['location'],
                     'source'           => $lead['source'],
                     'subject'          => $lead['subject'],
                     'message'          => $lead['message'],
@@ -560,8 +807,7 @@ class LeadsController extends Controller
                 . "  \"recommended_priority\": \"high\" | \"normal\" | \"low\",\n"
                 . "  \"suggested_status\": \"new\" | \"contacted\" | \"trial_scheduled\" | \"follow_up\" | \"converted\" | \"lost\",\n"
                 . "  \"next_best_action\": \"1 concise internal action for staff\",\n"
-                . "  \"whatsapp_reply\": \"warm luxury WhatsApp message under 75 words inviting to Vile Parle studio trial or video call; do NOT use placeholders like [Your Name]\",\n"
-                . "  \"call_talking_points\": [\"point 1\", \"point 2\"]\n"
+                . "  \"whatsapp_reply\": \"warm luxury WhatsApp message under 75 words referencing their location/requirement if helpful, inviting them to Vile Parle studio trial or video call; no placeholders\"\n"
                 . "}";
 
             $res = $gemini->generate($prompt, true, 0.35, 35, 'fast');
@@ -575,7 +821,7 @@ class LeadsController extends Controller
             $prio = in_array(($ai['recommended_priority'] ?? ''), ['high', 'normal', 'low'], true) ? $ai['recommended_priority'] : $lead['priority'];
             @mysqli_query($this->db, "UPDATE leads SET ai_score = $score, ai_summary = '$sumEsc', priority = '$prio' WHERE id = $leadId");
 
-            $waUrl = $this->buildWaUrl((string)$lead['phone'], (string)($ai['whatsapp_reply'] ?? ''));
+            $waUrl = $this->buildWaUrl((string)($lead['phone'] ?: $lead['wa_number']), (string)($ai['whatsapp_reply'] ?? ''));
 
             $this->jsonOut([
                 'ok'     => true,
@@ -593,7 +839,7 @@ class LeadsController extends Controller
             }
 
             $batch = [];
-            $r = @mysqli_query($this->db, "SELECT id, name, source, subject, message, last_response, event_date, budget, product_sku, status FROM leads WHERE status NOT IN ('converted','lost') ORDER BY (ai_score = 0) DESC, id DESC LIMIT 15");
+            $r = @mysqli_query($this->db, "SELECT id, name, location, source, subject, message, last_response, event_date, budget, product_sku, status FROM leads WHERE status NOT IN ('converted','lost') ORDER BY (ai_score = 0) DESC, id DESC LIMIT 15");
             if ($r) {
                 while ($row = mysqli_fetch_assoc($r)) $batch[] = $row;
             }
@@ -601,7 +847,7 @@ class LeadsController extends Controller
                 $this->jsonOut(['ok' => true, 'scored' => 0, 'message' => 'No active leads in pipeline to score yet.']);
             }
 
-            $prompt = "Score each lead (0-100) for booking likelihood at Sri Shringarr Bridal Wear & Jewellery Rental Mumbai, and write a concise <=12 word AI summary + priority ('high'|'normal'|'low').\n"
+            $prompt = "Score each lead (0-100) for booking likelihood at Sri Shringarr Bridal Wear & Jewellery Rental Mumbai (Vile Parle East), and write a concise <=12 word AI summary + priority ('high'|'normal'|'low'). Note 'DNA'=Did Not Answer.\n"
                 . "Leads:\n" . json_encode($batch, JSON_UNESCAPED_UNICODE) . "\n\n"
                 . "Return ONLY valid JSON: {\"results\": [{\"id\": int, \"score\": int, \"priority\": \"high\"|\"normal\"|\"low\", \"summary\": \"...\"}]}";
 
@@ -627,31 +873,30 @@ class LeadsController extends Controller
         // 7. Ask AI Sales Director Copilot
         if ($act === 'ai_copilot') {
             $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
-            $question = trim((string)($body['question'] ?? 'Analyze all leads, responses, and pending checkout visitors and tell us the top actions to convert bookings today.'));
+            $question = trim((string)($body['question'] ?? 'Analyze our leads, responses, and pending checkout visitors and list top priority callbacks and conversion tactics.'));
 
             $gemini = new SeoGeminiService();
             if (!$gemini->isConfigured()) {
                 $this->jsonOut(['ok' => false, 'error' => 'Gemini API Key is not configured.'], 400);
             }
 
-            $statsRow = mysqli_fetch_assoc(@mysqli_query($this->db, "SELECT COUNT(*) total, SUM(status='new') new_cnt, SUM(status='trial_scheduled') trials, SUM(status='follow_up') followups, SUM(status='converted') converted FROM leads")) ?: [];
+            $statsRow = mysqli_fetch_assoc(@mysqli_query($this->db, "SELECT COUNT(*) total, SUM(status='new') new_cnt, SUM(status='trial_scheduled') trials, SUM(status='follow_up') followups, SUM(status='contacted') contacted, SUM(status='converted') converted FROM leads")) ?: [];
+            $sourceStats = [];
+            if ($rs = @mysqli_query($this->db, "SELECT source, COUNT(*) cnt FROM leads GROUP BY source ORDER BY cnt DESC LIMIT 10")) {
+                while ($row = mysqli_fetch_assoc($rs)) $sourceStats[] = $row;
+            }
             $abandonedCnt = (int)(mysqli_fetch_row(@mysqli_query($this->db, "SELECT COUNT(*) FROM checkout_visitors WHERE status IN ('visited','payment_initiated','abandoned') AND (order_id IS NULL OR order_id = 0)"))[0] ?? 0);
 
             $sampleLeads = [];
-            if ($rl = @mysqli_query($this->db, "SELECT id, name, phone, source, subject, message, last_response, event_date, budget, status, ai_score FROM leads WHERE status NOT IN ('lost') ORDER BY id DESC LIMIT 20")) {
+            if ($rl = @mysqli_query($this->db, "SELECT id, name, phone, location, source, subject, message, last_response, event_date, budget, product_sku, status, ai_score, created_at FROM leads WHERE status NOT IN ('lost') ORDER BY created_at DESC, id DESC LIMIT 20")) {
                 while ($row = mysqli_fetch_assoc($rl)) $sampleLeads[] = $row;
-            }
-            $sampleCheckout = [];
-            if ($rc = @mysqli_query($this->db, "SELECT id, customer_name, customer_phone, customer_email, cart_items_count, cart_total, status, updated_at FROM checkout_visitors WHERE status IN ('visited','payment_initiated','abandoned') AND (order_id IS NULL OR order_id = 0) ORDER BY id DESC LIMIT 10")) {
-                while ($row = mysqli_fetch_assoc($rc)) $sampleCheckout[] = $row;
             }
 
             $prompt = "You are the AI Sales Director for Sri Shringarr Fashion Studio (Vile Parle East, Mumbai; Bridal Lehengas & Jewellery Rent/Buy; WhatsApp +91 74004 13163).\n"
-                . "Live Pipeline Snapshot: " . json_encode($statsRow) . " | Pending Checkout Visitors: $abandonedCnt\n"
-                . "Active Leads Sample: " . json_encode($sampleLeads, JSON_UNESCAPED_UNICODE) . "\n"
-                . "Checkout Recovery Queue: " . json_encode($sampleCheckout, JSON_UNESCAPED_UNICODE) . "\n\n"
+                . "Live Pipeline Snapshot: " . json_encode($statsRow) . " | By Source: " . json_encode($sourceStats) . " | Pending Checkout Visitors: $abandonedCnt\n"
+                . "Most Recent Active Leads: " . json_encode($sampleLeads, JSON_UNESCAPED_UNICODE) . "\n\n"
                 . "Admin Request: " . $question . "\n\n"
-                . "Respond crisply with concrete, practical bullet points: priority callbacks, bridal trial conversion scripts, and WhatsApp follow-up tactics specific to our live numbers.";
+                . "Respond concisely with actionable bullet points referencing real names/locations/dates from our live leads above.";
 
             $res = $gemini->generate($prompt, false, 0.4, 45, 'smart');
             if (!$res['ok']) {
@@ -680,6 +925,8 @@ class LeadsController extends Controller
         $statusFilter = trim((string)($_GET['status'] ?? 'all'));
         $sourceFilter = trim((string)($_GET['source'] ?? 'all'));
         $search = trim((string)($_GET['q'] ?? ''));
+        $page = max(1, (int)($_GET['page'] ?? 1));
+        $perPage = 50;
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && $this->db) {
             @mysqli_set_charset($this->db, 'utf8mb4');
@@ -689,6 +936,7 @@ class LeadsController extends Controller
                 $name      = trim((string)($_POST['name'] ?? ''));
                 $phone     = trim((string)($_POST['phone'] ?? ''));
                 $email     = trim((string)($_POST['email'] ?? ''));
+                $location  = trim((string)($_POST['location'] ?? ''));
                 $source    = trim((string)($_POST['source'] ?? 'manual'));
                 $subject   = trim((string)($_POST['subject'] ?? 'Bridal Consultation'));
                 $eventDate = trim((string)($_POST['event_date'] ?? ''));
@@ -701,9 +949,9 @@ class LeadsController extends Controller
                 if ($name !== '' && ($phone !== '' || $email !== '')) {
                     if (!isset(self::SOURCES[$source])) $source = 'manual';
                     if (!in_array($priority, ['low', 'normal', 'high'], true)) $priority = 'normal';
-                    $stmt = mysqli_prepare($this->db, "INSERT INTO leads (name, phone, email, source, subject, message, product_sku, event_date, budget, status, priority, last_response) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)");
+                    $stmt = mysqli_prepare($this->db, "INSERT INTO leads (name, phone, email, location, source, subject, message, product_sku, event_date, budget, status, priority, last_response) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)");
                     if ($stmt) {
-                        mysqli_stmt_bind_param($stmt, 'sssssssssss', $name, $phone, $email, $source, $subject, $message, $sku, $eventDate, $budget, $priority, $firstResp);
+                        mysqli_stmt_bind_param($stmt, 'ssssssssssss', $name, $phone, $email, $location, $source, $subject, $message, $sku, $eventDate, $budget, $priority, $firstResp);
                         if (mysqli_stmt_execute($stmt)) {
                             $lid = (int)mysqli_insert_id($this->db);
                             if ($firstResp !== '') {
@@ -784,21 +1032,20 @@ class LeadsController extends Controller
             }
         }
 
-        // Export CSV (includes Latest Customer Response & AI Score)
         if (isset($_GET['export']) && $_GET['export'] === 'csv' && $this->db) {
             header('Content-Type: text/csv; charset=utf-8');
             header('Content-Disposition: attachment; filename=srishringarr_leads_responses_' . date('Y-m-d') . '.csv');
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['ID', 'Name', 'Phone', 'Email', 'Source', 'Subject', 'Product SKU', 'Event Date', 'Budget', 'Status', 'Priority', 'AI Score', 'AI Summary', 'Message', 'Latest Response', 'Follow-up Date', 'Notes', 'Created At']);
-            $res = @mysqli_query($this->db, "SELECT * FROM leads ORDER BY id DESC");
+            fputcsv($out, ['ID', 'Name', 'Phone', 'WhatsApp', 'Email', 'Location', 'Source', 'Subject', 'Product SKU', 'Event Date', 'Budget', 'Status', 'Priority', 'Assigned Caller', 'AI Score', 'AI Summary', 'Message', 'Latest Response', 'Follow-up Note', 'Notes', 'Created At']);
+            $res = @mysqli_query($this->db, "SELECT * FROM leads ORDER BY created_at DESC, id DESC");
             if ($res) {
                 while ($r = mysqli_fetch_assoc($res)) {
                     fputcsv($out, [
-                        $r['id'], $r['name'], $r['phone'], $r['email'],
+                        $r['id'], $r['name'], $r['phone'], $r['wa_number'] ?? '', $r['email'], $r['location'] ?? '',
                         self::SOURCES[$r['source']] ?? $r['source'],
                         $r['subject'], $r['product_sku'], $r['event_date'], $r['budget'],
                         self::STATUSES[$r['status']] ?? $r['status'],
-                        $r['priority'], $r['ai_score'], $r['ai_summary'],
+                        $r['priority'], $r['assigned_to'] ?? '', $r['ai_score'], $r['ai_summary'],
                         $r['message'], $r['last_response'], $r['next_followup_at'],
                         $r['notes'], $r['created_at'],
                     ]);
@@ -808,15 +1055,16 @@ class LeadsController extends Controller
             exit;
         }
 
-        // KPI counts + Tab Queries (strictly consistent!)
         $kpis = [
-            'total' => 0, 'new' => 0, 'trials' => 0, 'converted' => 0,
+            'total' => 0, 'new' => 0, 'trials' => 0, 'converted' => 0, 'followup' => 0,
             'contactus_total' => 0, 'abandoned_total' => 0, 'gemini_configured' => false,
         ];
         $gemini = new SeoGeminiService();
         $kpis['gemini_configured'] = $gemini->isConfigured();
 
         $leads = [];
+        $totalFilteredLeads = 0;
+        $totalPages = 1;
         $contactHistory = [];
         $abandonedLeads = [];
 
@@ -825,25 +1073,26 @@ class LeadsController extends Controller
             if ($r = @mysqli_query($this->db, "SELECT COUNT(*) total,
                 SUM(CASE WHEN status = 'new' THEN 1 ELSE 0 END) new_cnt,
                 SUM(CASE WHEN status = 'trial_scheduled' THEN 1 ELSE 0 END) trial_cnt,
+                SUM(CASE WHEN status = 'follow_up' THEN 1 ELSE 0 END) fu_cnt,
                 SUM(CASE WHEN status = 'converted' THEN 1 ELSE 0 END) conv_cnt
                 FROM leads")) {
                 $row = mysqli_fetch_assoc($r);
                 $kpis['total']     = (int)($row['total'] ?? 0);
                 $kpis['new']       = (int)($row['new_cnt'] ?? 0);
                 $kpis['trials']    = (int)($row['trial_cnt'] ?? 0);
+                $kpis['followup']  = (int)($row['fu_cnt'] ?? 0);
                 $kpis['converted'] = (int)($row['conv_cnt'] ?? 0);
             }
             if ($r = @mysqli_query($this->db, "SELECT COUNT(*) FROM contactus")) {
                 $kpis['contactus_total'] = (int)(mysqli_fetch_row($r)[0] ?? 0);
             }
 
-            // Unified WHERE for Checkout Recovery Leads so tab badge & rows match 100%
             $abWhereParts = ["status IN ('visited','payment_initiated','abandoned')", "(order_id IS NULL OR order_id = 0)"];
             if ($r = @mysqli_query($this->db, "SELECT COUNT(*) FROM checkout_visitors WHERE " . implode(' AND ', $abWhereParts))) {
                 $kpis['abandoned_total'] = (int)(mysqli_fetch_row($r)[0] ?? 0);
             }
 
-            // Pipeline list
+            // Pipeline list with pagination
             $where = ['1=1'];
             if ($statusFilter !== 'all' && isset(self::STATUSES[$statusFilter])) {
                 $sEsc = mysqli_real_escape_string($this->db, $statusFilter);
@@ -855,34 +1104,36 @@ class LeadsController extends Controller
             }
             if ($search !== '') {
                 $qEsc = mysqli_real_escape_string($this->db, $search);
-                $where[] = "(name LIKE '%$qEsc%' OR phone LIKE '%$qEsc%' OR email LIKE '%$qEsc%' OR product_sku LIKE '%$qEsc%' OR subject LIKE '%$qEsc%' OR message LIKE '%$qEsc%' OR last_response LIKE '%$qEsc%')";
+                $where[] = "(name LIKE '%$qEsc%' OR phone LIKE '%$qEsc%' OR wa_number LIKE '%$qEsc%' OR email LIKE '%$qEsc%' OR location LIKE '%$qEsc%' OR product_sku LIKE '%$qEsc%' OR subject LIKE '%$qEsc%' OR message LIKE '%$qEsc%' OR last_response LIKE '%$qEsc%')";
             }
-            if ($r = @mysqli_query($this->db, "SELECT * FROM leads WHERE " . implode(' AND ', $where) . " ORDER BY FIELD(status, 'new', 'trial_scheduled', 'follow_up', 'contacted', 'converted', 'lost'), ai_score DESC, id DESC LIMIT 150")) {
+            $whereSql = implode(' AND ', $where);
+            if ($cr = @mysqli_query($this->db, "SELECT COUNT(*) FROM leads WHERE $whereSql")) {
+                $totalFilteredLeads = (int)(mysqli_fetch_row($cr)[0] ?? 0);
+            }
+            $totalPages = max(1, (int)ceil($totalFilteredLeads / $perPage));
+            if ($page > $totalPages) $page = $totalPages;
+            $offset = ($page - 1) * $perPage;
+
+            if ($r = @mysqli_query($this->db, "SELECT * FROM leads WHERE $whereSql ORDER BY created_at DESC, id DESC LIMIT $perPage OFFSET $offset")) {
                 while ($row = mysqli_fetch_assoc($r)) {
                     $leads[] = $row;
                 }
             }
 
-            // Contact inbox (filter automated link/loan spam unless searched)
             $cWhere = $search !== ''
                 ? "(name LIKE '%" . mysqli_real_escape_string($this->db, $search) . "%' OR mobile LIKE '%" . mysqli_real_escape_string($this->db, $search) . "%' OR msg LIKE '%" . mysqli_real_escape_string($this->db, $search) . "%')"
                 : "(msg NOT LIKE '%http%' AND msg NOT LIKE '%business loan%' AND msg NOT LIKE '%marketing%' AND LENGTH(TRIM(IFNULL(name,''))) BETWEEN 2 AND 60)";
             if ($r = @mysqli_query($this->db, "SELECT * FROM contactus WHERE $cWhere ORDER BY id DESC LIMIT 80")) {
-                while ($row = mysqli_fetch_assoc($r)) {
-                    $contactHistory[] = $row;
-                }
+                while ($row = mysqli_fetch_assoc($r)) $contactHistory[] = $row;
             }
 
-            // Checkout recovery rows (matches $abWhereParts + optional search)
             $abListWhere = $abWhereParts;
             if ($search !== '') {
                 $qEsc = mysqli_real_escape_string($this->db, $search);
                 $abListWhere[] = "(IFNULL(customer_name,'') LIKE '%$qEsc%' OR IFNULL(customer_phone,'') LIKE '%$qEsc%' OR IFNULL(customer_email,'') LIKE '%$qEsc%' OR IFNULL(session_token,'') LIKE '%$qEsc%' OR IFNULL(shipping_address,'') LIKE '%$qEsc%')";
             }
             if ($r = @mysqli_query($this->db, "SELECT * FROM checkout_visitors WHERE " . implode(' AND ', $abListWhere) . " ORDER BY id DESC LIMIT 80")) {
-                while ($row = mysqli_fetch_assoc($r)) {
-                    $abandonedLeads[] = $row;
-                }
+                while ($row = mysqli_fetch_assoc($r)) $abandonedLeads[] = $row;
             }
         }
 
