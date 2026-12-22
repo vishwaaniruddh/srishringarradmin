@@ -61,12 +61,22 @@
         }
         .voice-table { table-layout: fixed; width: 100%; }
         .voice-table th, .voice-table td { vertical-align: top !important; padding: 10px 12px !important; }
+        .provider-switch-btn {
+            padding: 4px 10px; border-radius: 5px; font-size: 11.5px; font-weight: 500;
+            cursor: pointer; border: none; background: transparent; color: #475569 !important; transition: all 0.12s ease;
+        }
+        .provider-switch-btn:hover { color: #0f172a !important; background: #f8fafc; }
+        .provider-switch-btn.active { background: #0f172a !important; color: #ffffff !important; }
     </style>
 </head>
 <body class="bg-slate-50 font-sans text-slate-900">
     <?php
         $tab = $tab ?? 'console';
         $settings = $settings ?? [];
+        $sarvamSettings = $sarvamSettings ?? [];
+        $activeProvider = $activeProvider ?? 'elevenlabs';
+        $sarvamSpeakers = $sarvamSpeakers ?? [];
+        $sarvamLanguages = $sarvamLanguages ?? [];
         $stats = $stats ?? [];
         $calls = $calls ?? [];
         $appointments = $appointments ?? [];
@@ -74,7 +84,11 @@
         $webhookUrls = $webhookUrls ?? [];
         $toolToken = $toolToken ?? '';
         $preselectLead = $preselectLead ?? null;
-        $isReady = !empty($settings['elevenlabs_api_key']) && !empty($settings['elevenlabs_agent_id']);
+        $isElReady = !empty($settings['elevenlabs_api_key']) && !empty($settings['elevenlabs_agent_id']);
+        $isSarvamModelReady = !empty($sarvamSettings['sarvam_api_key']);
+        $isSarvamSamvaadReady = ($isSarvamModelReady || !empty($sarvamSettings['sarvam_samvaad_api_key']))
+            && !empty($sarvamSettings['sarvam_org_id']) && !empty($sarvamSettings['sarvam_workspace_id']) && !empty($sarvamSettings['sarvam_app_id']);
+        $isReady = $activeProvider === 'sarvam' ? $isSarvamModelReady : $isElReady;
         $avgDur = (int)($stats['avg_duration'] ?? 0);
         $avgDurLabel = $avgDur >= 60 ? (intdiv($avgDur, 60) . 'm ' . sprintf('%02ds', $avgDur % 60)) : ($avgDur . 's');
     ?>
@@ -100,6 +114,15 @@
                             <p class="text-xs text-slate-500 mt-1">Test live voice/chat with Tara, play MP3 recordings, read transcripts, manage Vile Parle trials, and edit Tara's script — entirely inside <code>new_admin</code>.</p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2 shrink-0">
+                            <!-- Hybrid Voice Provider Switcher -->
+                            <div class="inline-flex items-center rounded-md border border-slate-200 bg-white p-0.5 gap-0.5" title="Switch active AI calling provider">
+                                <button type="button" onclick="switchVoiceProvider('elevenlabs')" class="provider-switch-btn <?php echo $activeProvider === 'elevenlabs' ? 'active' : ''; ?>">
+                                    ElevenLabs <span class="opacity-75">~₹9.3/m</span>
+                                </button>
+                                <button type="button" onclick="switchVoiceProvider('sarvam')" class="provider-switch-btn <?php echo $activeProvider === 'sarvam' ? 'active' : ''; ?>">
+                                    Sarvam AI <span class="opacity-75">~₹3/m</span>
+                                </button>
+                            </div>
                             <a href="index.php?controller=leads" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">
                                 <i class="fa-solid fa-users"></i> Back to Leads CRM
                             </a>
@@ -177,30 +200,49 @@
                                     <div class="flex items-center gap-2.5">
                                         <span id="conn-pulse" class="voice-pulse"></span>
                                         <div>
-                                            <h2 class="text-sm font-semibold text-slate-900">Talk to Tara Live (No ElevenLabs Login Required)</h2>
-                                            <p id="conn-status-label" class="text-[11px] text-slate-500">Disconnected — start Voice Call (Mic) or Text Chat session below.</p>
+                                            <h2 class="text-sm font-semibold text-slate-900">
+                                                <?php echo $activeProvider === 'sarvam' ? 'Tara Live — Sarvam AI (Hinglish Voice + Gemini)' : 'Tara Live — ElevenLabs (Browser Mic Test)'; ?>
+                                            </h2>
+                                            <p id="conn-status-label" class="text-[11px] text-slate-500">
+                                                <?php echo $activeProvider === 'sarvam'
+                                                    ? ($isSarvamModelReady ? 'Sarvam Bulbul/Saaras + Gemini ready — record voice turn or type below.' : 'Add Sarvam API Key in Phones & Settings to enable Sarvam voice replies.')
+                                                    : 'Browser mic simulator — to dial real +91 phones, link Exotel/Plivo SIP in Phones & Settings.'; ?>
+                                            </p>
                                         </div>
                                     </div>
                                     <div class="flex items-center gap-2">
-                                        <button type="button" id="btn-toggle-mute" onclick="toggleMicMute()" disabled class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">
-                                            <i class="fa-solid fa-microphone"></i> Mute
-                                        </button>
-                                        <button type="button" id="btn-start-voice" onclick="startConsoleSession(true)" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm">
-                                            <i class="fa-solid fa-phone"></i> Start Voice Call
-                                        </button>
-                                        <button type="button" id="btn-start-chat" onclick="startConsoleSession(false)" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">
-                                            <i class="fa-solid fa-comments"></i> Chat Only
-                                        </button>
-                                        <button type="button" id="btn-end-session" onclick="endConsoleSession()" disabled class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">
-                                            <i class="fa-solid fa-phone-slash"></i> End
-                                        </button>
+                                        <?php if ($activeProvider === 'sarvam'): ?>
+                                            <button type="button" id="btn-sarvam-mic" onclick="toggleSarvamMic(this)" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm">
+                                                <i class="fa-solid fa-microphone"></i> Record Voice Turn
+                                            </button>
+                                            <button type="button" onclick="resetSarvamChat()" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Reset</button>
+                                        <?php else: ?>
+                                            <button type="button" id="btn-toggle-mute" onclick="toggleMicMute()" disabled class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">
+                                                <i class="fa-solid fa-microphone"></i> Mute
+                                            </button>
+                                            <button type="button" id="btn-start-voice" onclick="startConsoleSession(true)" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm">
+                                                <i class="fa-solid fa-headset"></i> Test on My Mic
+                                            </button>
+                                            <button type="button" id="btn-start-chat" onclick="startConsoleSession(false)" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">
+                                                <i class="fa-solid fa-comments"></i> Chat Only
+                                            </button>
+                                            <button type="button" id="btn-end-session" onclick="endConsoleSession()" disabled class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">
+                                                <i class="fa-solid fa-phone-slash"></i> End
+                                            </button>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                                 <div class="shadcn-card-body space-y-3">
                                     <div id="console-log" class="console-log">
-                                        <div class="chat-bubble chat-bubble-sys">Ready. Click <strong>Start Voice Call</strong> to speak via mic or <strong>Chat Only</strong> to type silently. All live tools (SKU prices, closed-Monday slot checks, bookings) hit <code>srishringarr.com</code> directly.</div>
+                                        <div class="chat-bubble chat-bubble-sys">
+                                            Active Provider: <strong><?php echo $activeProvider === 'sarvam' ? 'Sarvam AI (~₹3–₹3.5/min)' : 'ElevenLabs (~₹9.3/min)'; ?></strong>.
+                                            <?php echo $activeProvider === 'sarvam'
+                                                ? 'Speak or type in English / Hindi / Hinglish / Marathi / Gujarati — Sarvam Saaras + Gemini + Bulbul replies with audio!'
+                                                : 'Click <strong>Test on My Mic</strong> to test Tara on your own mic or <strong>Chat Only</strong> to type silently.'; ?>
+                                        </div>
                                     </div>
-                                    <form onsubmit="event.preventDefault(); sendConsoleText();" class="flex gap-2">
+                                    <audio id="sarvam-audio-player" class="hidden"></audio>
+                                    <form onsubmit="event.preventDefault(); <?php echo $activeProvider === 'sarvam' ? 'sendSarvamText();' : 'sendConsoleText();'; ?>" class="flex gap-2">
                                         <input type="text" id="console-text-input" placeholder="Type a message to Tara (e.g. 'Check rent price and stock for lehenga FM5328')..." class="shadcn-input flex-1 text-xs h-9">
                                         <button type="submit" id="btn-send-text" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm h-9 px-4">Send</button>
                                     </form>
@@ -364,7 +406,10 @@
                                                         <div class="text-[10px] text-slate-400 mt-0.5 font-mono truncate" title="<?php echo htmlspecialchars((string)$c['conversation_id']); ?>"><?php echo htmlspecialchars((string)$c['conversation_id']); ?></div>
                                                     </td>
                                                     <td>
-                                                        <span class="shadcn-badge"><?php echo htmlspecialchars((string)$c['status']); ?></span>
+                                                        <div class="flex flex-wrap gap-1">
+                                                            <span class="shadcn-badge"><?php echo htmlspecialchars((string)$c['status']); ?></span>
+                                                            <span class="shadcn-badge"><?php echo ($c['provider'] ?? 'elevenlabs') === 'sarvam' ? 'Sarvam AI' : 'ElevenLabs'; ?></span>
+                                                        </div>
                                                         <div class="text-[11px] text-slate-600 mt-1 uppercase"><?php echo htmlspecialchars((string)$c['direction']); ?> · <?php echo $durLbl; ?></div>
                                                         <div class="text-[10px] text-slate-400 mt-0.5"><?php echo htmlspecialchars(substr((string)$c['created_at'], 0, 16)); ?></div>
                                                     </td>
@@ -610,27 +655,89 @@
                                 </form>
                             </div>
 
-                            <!-- Outbound Phone Dialer + Connected Numbers -->
+                            <!-- Outbound Phone Dialer + Sarvam AI Settings -->
                             <div class="space-y-4">
+                                <!-- Sarvam AI Settings Card -->
                                 <div class="shadcn-card mb-0">
                                     <div class="shadcn-card-header py-3">
-                                        <h2 class="text-sm font-semibold text-slate-900">Connected Phone Numbers &amp; Dialer</h2>
-                                        <button type="button" onclick="loadPhoneNumbers()" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Refresh Numbers</button>
+                                        <div>
+                                            <h2 class="text-sm font-semibold text-slate-900">Sarvam AI Settings (~₹3.00–₹3.50/min · Native Hinglish)</h2>
+                                            <p class="text-[11px] text-slate-500">Use <code>bulbul</code> + <code>saaras:v4</code> for instant browser voice &amp; Samvaad for real +91 phone calls.</p>
+                                        </div>
+                                        <span class="shadcn-badge"><?php echo $isSarvamSamvaadReady ? 'Samvaad Ready' : ($isSarvamModelReady ? 'Model API Ready' : 'Key Needed'); ?></span>
+                                    </div>
+                                    <form onsubmit="event.preventDefault(); saveSarvamSettings();" class="shadcn-card-body space-y-2.5 text-xs">
+                                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            <div>
+                                                <label class="shadcn-label text-[11px]">Sarvam Model API Key <?php echo $isSarvamModelReady ? '<span class="shadcn-badge ml-1">Set</span>' : ''; ?></label>
+                                                <input type="password" id="sv-api-key" placeholder="api-subscription-key (blank keeps)" class="shadcn-input h-8 py-1 text-xs">
+                                            </div>
+                                            <div>
+                                                <label class="shadcn-label text-[11px]">Samvaad Key (optional if same)</label>
+                                                <input type="password" id="sv-samvaad-key" placeholder="X-API-Key (blank keeps)" class="shadcn-input h-8 py-1 text-xs">
+                                            </div>
+                                        </div>
+                                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                            <div>
+                                                <label class="shadcn-label text-[11px]">Voice Speaker</label>
+                                                <select id="sv-speaker" class="shadcn-select h-8 py-0 text-xs">
+                                                    <?php foreach ($sarvamSpeakers as $sk => $sv): ?>
+                                                        <option value="<?php echo htmlspecialchars($sk); ?>" <?php echo ($sarvamSettings['sarvam_speaker'] ?? 'anushka') === $sk ? 'selected' : ''; ?>><?php echo htmlspecialchars($sv); ?></option>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label class="shadcn-label text-[11px]">Language</label>
+                                                <select id="sv-language" class="shadcn-select h-8 py-0 text-xs">
+                                                    <?php foreach ($sarvamLanguages as $lk => $lv): ?>
+                                                        <option value="<?php echo htmlspecialchars($lk); ?>" <?php echo ($sarvamSettings['sarvam_language'] ?? 'hi-IN') === $lk ? 'selected' : ''; ?>><?php echo htmlspecialchars($lv); ?></option>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label class="shadcn-label text-[11px]">TTS Model / Pace</label>
+                                                <div class="grid grid-cols-2 gap-1">
+                                                    <select id="sv-tts-model" class="shadcn-select h-8 py-0 text-[11px]">
+                                                        <option value="bulbul:v3" <?php echo ($sarvamSettings['sarvam_tts_model'] ?? 'bulbul:v3') === 'bulbul:v3' ? 'selected' : ''; ?>>v3</option>
+                                                        <option value="bulbul:v4-flash" <?php echo ($sarvamSettings['sarvam_tts_model'] ?? '') === 'bulbul:v4-flash' ? 'selected' : ''; ?>>v4-flash</option>
+                                                    </select>
+                                                    <input type="number" step="0.05" min="0.5" max="2" id="sv-pace" value="<?php echo htmlspecialchars((string)($sarvamSettings['sarvam_pace'] ?? '1.15')); ?>" class="shadcn-input h-8 py-1 text-xs">
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 border-t border-slate-100">
+                                            <input type="text" id="sv-org-id" value="<?php echo htmlspecialchars((string)($sarvamSettings['sarvam_org_id'] ?? '')); ?>" placeholder="Samvaad Org ID" class="shadcn-input h-8 py-1 text-xs">
+                                            <input type="text" id="sv-ws-id" value="<?php echo htmlspecialchars((string)($sarvamSettings['sarvam_workspace_id'] ?? '')); ?>" placeholder="Workspace ID" class="shadcn-input h-8 py-1 text-xs">
+                                            <input type="text" id="sv-app-id" value="<?php echo htmlspecialchars((string)($sarvamSettings['sarvam_app_id'] ?? '')); ?>" placeholder="App ID" class="shadcn-input h-8 py-1 text-xs">
+                                            <input type="text" id="sv-app-ver" value="<?php echo htmlspecialchars((string)($sarvamSettings['sarvam_app_version'] ?? '1')); ?>" placeholder="App Ver (1)" class="shadcn-input h-8 py-1 text-xs">
+                                            <input type="text" id="sv-conn-id" value="<?php echo htmlspecialchars((string)($sarvamSettings['sarvam_connection_id'] ?? '')); ?>" placeholder="Connection ID" class="shadcn-input h-8 py-1 text-xs">
+                                            <input type="text" id="sv-agent-phone" value="<?php echo htmlspecialchars((string)($sarvamSettings['sarvam_agent_phone'] ?? '')); ?>" placeholder="Agent +91 / 140xx" class="shadcn-input h-8 py-1 text-xs">
+                                        </div>
+                                        <button type="submit" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm">Save Sarvam AI Settings</button>
+                                    </form>
+                                </div>
+
+                                <div class="shadcn-card mb-0">
+                                    <div class="shadcn-card-header py-3">
+                                        <h2 class="text-sm font-semibold text-slate-900">Connected Phone Numbers &amp; Outbound Dialer</h2>
+                                        <button type="button" onclick="loadPhoneNumbers()" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Refresh EL Numbers</button>
                                     </div>
                                     <div class="shadcn-card-body space-y-3 text-xs">
                                         <div id="phone-numbers-list" class="p-3 rounded bg-slate-50 border border-slate-200 text-slate-600">
-                                            Click <strong>Refresh Numbers</strong> to load your connected Exotel/Plivo/Twilio numbers from ElevenLabs.
+                                            Active Provider: <strong><?php echo $activeProvider === 'sarvam' ? 'Sarvam AI Samvaad' : 'ElevenLabs'; ?></strong>. Click <strong>Refresh EL Numbers</strong> to check ElevenLabs SIP numbers.
                                         </div>
                                         <form onsubmit="event.preventDefault(); placeOutboundCall();" class="space-y-2.5 pt-2 border-t border-slate-100">
-                                            <div class="font-semibold text-slate-900">Place Outbound AI Call (Requires 140xx / SIP Trunk)</div>
+                                            <div class="font-semibold text-slate-900">Place Real Outbound Call (via Active Provider: <?php echo $activeProvider === 'sarvam' ? 'Sarvam AI' : 'ElevenLabs'; ?>)</div>
                                             <div class="grid grid-cols-2 gap-2">
                                                 <input type="text" id="dial-to" placeholder="+91 98..." class="shadcn-input h-8 py-1 text-xs">
                                                 <select id="dial-provider" class="shadcn-select h-8 py-0 text-xs">
-                                                    <option value="sip">Exotel / Plivo SIP Trunk</option>
-                                                    <option value="twilio">Twilio</option>
+                                                    <option value="active">Active (<?php echo $activeProvider === 'sarvam' ? 'Sarvam AI' : 'ElevenLabs SIP'; ?>)</option>
+                                                    <option value="sarvam">Force Sarvam AI Samvaad</option>
+                                                    <option value="sip">Force ElevenLabs SIP Trunk</option>
+                                                    <option value="twilio">Force ElevenLabs Twilio</option>
                                                 </select>
                                             </div>
-                                            <button type="submit" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm w-full">Place Test Outbound Call</button>
+                                            <button type="submit" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm w-full">Call Real Phone (+91)</button>
                                         </form>
                                     </div>
                                 </div>
@@ -930,7 +1037,14 @@
 
         function quickPrompt(text) {
             const inp = document.getElementById('console-text-input');
-            if (inp) { inp.value = text; sendConsoleText(); }
+            if (inp) {
+                inp.value = text;
+                if (typeof ACTIVE_VOICE_PROVIDER !== 'undefined' && ACTIVE_VOICE_PROVIDER === 'sarvam') {
+                    sendSarvamText();
+                } else {
+                    sendConsoleText();
+                }
+            }
         }
 
         // --- Sync Calls & Recordings from ElevenLabs ---
@@ -1129,20 +1243,160 @@
         }
 
         async function placeOutboundCall() {
+            const chosen = document.getElementById('dial-provider').value;
+            const payload = {
+                to_number: document.getElementById('dial-to').value.trim(),
+                phone_number_id: document.getElementById('s-phone-id').value.trim(),
+                provider: chosen === 'twilio' ? 'twilio' : 'sip',
+            };
+            if (chosen === 'sarvam') payload.provider_engine = 'sarvam';
+            else if (chosen === 'sip' || chosen === 'twilio') payload.provider_engine = 'elevenlabs';
             try {
                 const res = await fetch(`${VAI_AJAX}&act=place_call`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        to_number: document.getElementById('dial-to').value.trim(),
-                        phone_number_id: document.getElementById('s-phone-id').value.trim(),
-                        provider: document.getElementById('dial-provider').value,
-                    }),
+                    body: JSON.stringify(payload),
                 });
                 const data = await res.json();
                 if (!data.ok) throw new Error(data.error || 'Call failed');
                 showToast(data.message);
             } catch (err) { showToast('Call Error: ' + err.message); }
+        }
+
+        // --- Hybrid Provider Switch + Sarvam AI Live Voice/Chat ---
+        const ACTIVE_VOICE_PROVIDER = <?php echo json_encode($activeProvider); ?>;
+        let sarvamHistory = [];
+        let sarvamRecorder = null;
+        let sarvamChunks = [];
+
+        async function switchVoiceProvider(provider) {
+            try {
+                const res = await fetch(`${VAI_AJAX}&act=set_provider`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ provider }),
+                });
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || 'Switch failed');
+                showToast(data.message);
+                setTimeout(() => window.location.reload(), 450);
+            } catch (err) { showToast('Error: ' + err.message); }
+        }
+
+        async function saveSarvamSettings() {
+            try {
+                const res = await fetch(`${VAI_AJAX}&act=save_sarvam_settings`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sarvam_api_key: document.getElementById('sv-api-key').value.trim(),
+                        sarvam_samvaad_api_key: document.getElementById('sv-samvaad-key').value.trim(),
+                        sarvam_speaker: document.getElementById('sv-speaker').value,
+                        sarvam_language: document.getElementById('sv-language').value,
+                        sarvam_tts_model: document.getElementById('sv-tts-model').value,
+                        sarvam_pace: document.getElementById('sv-pace').value,
+                        sarvam_org_id: document.getElementById('sv-org-id').value.trim(),
+                        sarvam_workspace_id: document.getElementById('sv-ws-id').value.trim(),
+                        sarvam_app_id: document.getElementById('sv-app-id').value.trim(),
+                        sarvam_app_version: document.getElementById('sv-app-ver').value.trim(),
+                        sarvam_connection_id: document.getElementById('sv-conn-id').value.trim(),
+                        sarvam_agent_phone: document.getElementById('sv-agent-phone').value.trim(),
+                    }),
+                });
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || 'Save failed');
+                showToast(data.message);
+                setTimeout(() => window.location.reload(), 550);
+            } catch (err) { showToast('Error: ' + err.message); }
+        }
+
+        function resetSarvamChat() {
+            sarvamHistory = [];
+            const log = document.getElementById('console-log');
+            if (log) log.innerHTML = '<div class="chat-bubble chat-bubble-sys">Sarvam AI conversation reset. Speak or type below.</div>';
+        }
+
+        function playSarvamAudio(b64, mime) {
+            if (!b64) return;
+            const player = document.getElementById('sarvam-audio-player');
+            if (!player) return;
+            player.src = `data:${mime || 'audio/wav'};base64,${b64}`;
+            player.play().catch(() => {});
+        }
+
+        async function sendSarvamText() {
+            const inp = document.getElementById('console-text-input');
+            const text = inp ? inp.value.trim() : '';
+            if (!text) return;
+            inp.value = '';
+            appendBubble('user', text);
+            sarvamHistory.push({ role: 'user', text });
+            const leadId = document.getElementById('sim-lead-select')?.value || 0;
+            setConnState('connecting', 'Sarvam + Gemini thinking & generating Indian voice...');
+            try {
+                const res = await fetch(`${VAI_AJAX}&act=sarvam_chat_turn`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text, lead_id: parseInt(leadId || '0', 10), history: sarvamHistory }),
+                });
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || 'Sarvam reply failed');
+                appendBubble('agent', data.reply_text);
+                sarvamHistory.push({ role: 'agent', text: data.reply_text });
+                if (data.audio_base64) playSarvamAudio(data.audio_base64, data.audio_mime);
+                if (data.tts_warning) appendBubble('sys', 'TTS note: ' + data.tts_warning);
+                setConnState('live', `Sarvam AI ready (${data.language || 'hi-IN'}${data.catalog_hit ? ' · live SKU matched' : ''})`);
+            } catch (err) {
+                appendBubble('sys', 'Error: ' + err.message);
+                setConnState('idle', 'Sarvam error — check API key in Phones & Settings.');
+            }
+        }
+
+        async function toggleSarvamMic(btn) {
+            if (sarvamRecorder && sarvamRecorder.state === 'recording') {
+                sarvamRecorder.stop();
+                btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processing...';
+                btn.disabled = true;
+                return;
+            }
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                sarvamChunks = [];
+                sarvamRecorder = new MediaRecorder(stream);
+                sarvamRecorder.ondataavailable = (e) => { if (e.data.size > 0) sarvamChunks.push(e.data); };
+                sarvamRecorder.onstop = async () => {
+                    stream.getTracks().forEach(t => t.stop());
+                    const blob = new Blob(sarvamChunks, { type: sarvamRecorder.mimeType || 'audio/webm' });
+                    const fd = new FormData();
+                    fd.append('audio', blob, 'turn.webm');
+                    fd.append('lead_id', document.getElementById('sim-lead-select')?.value || '0');
+                    fd.append('history', JSON.stringify(sarvamHistory));
+                    setConnState('connecting', 'Transcribing with Sarvam Saaras v4 -> Gemini -> Bulbul TTS...');
+                    try {
+                        const res = await fetch(`${VAI_AJAX}&act=sarvam_chat_turn`, { method: 'POST', body: fd });
+                        const data = await res.json();
+                        if (!data.ok) throw new Error(data.error || 'Voice turn failed');
+                        appendBubble('user', data.user_text);
+                        appendBubble('agent', data.reply_text);
+                        sarvamHistory.push({ role: 'user', text: data.user_text });
+                        sarvamHistory.push({ role: 'agent', text: data.reply_text });
+                        if (data.audio_base64) playSarvamAudio(data.audio_base64, data.audio_mime);
+                        if (data.tts_warning) appendBubble('sys', 'TTS note: ' + data.tts_warning);
+                        setConnState('live', `Sarvam AI ready (${data.language || 'codemix'})`);
+                    } catch (err) {
+                        appendBubble('sys', 'Error: ' + err.message);
+                        setConnState('idle', 'Sarvam voice turn failed.');
+                    } finally {
+                        btn.disabled = false;
+                        btn.innerHTML = '<i class="fa-solid fa-microphone"></i> Record Voice Turn';
+                    }
+                };
+                sarvamRecorder.start();
+                btn.innerHTML = '<i class="fa-solid fa-stop"></i> Stop &amp; Send';
+                setConnState('live', 'Recording your voice turn (English / Hindi / Hinglish)...');
+            } catch (err) {
+                showToast('Mic Error: ' + err.message);
+            }
         }
 
         async function checkProdWebhook() {

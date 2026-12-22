@@ -4,27 +4,28 @@ namespace Controllers;
 use Core\Controller;
 use Core\Database;
 use Services\ElevenLabsService;
+use Services\SarvamService;
+use Services\SeoGeminiService;
 use Services\VoiceFollowupAiService;
 
 /**
- * Native ElevenLabs Voice AI Studio inside new_admin.
- * Eliminates the need for staff to ever log into elevenlabs.io:
- *  - Live Browser Voice & Chat Test Console (WebSocket signed URL)
- *  - Call Recordings & Transcripts Library (+ 1-click ElevenLabs Sync)
- *  - Booked Trials & Appointments Manager (Vile Parle · Closed Mondays)
- *  - Tara's Script / Prompt / Voice Editor (GET/PATCH /v1/convai/agents/:id)
- *  - Phone Numbers, Outbound Dialer & Settings
+ * Hybrid Voice AI Studio inside new_admin.
+ * Admin switches seamlessly between:
+ *  - ElevenLabs Conversational AI (~₹9.30/min, luxury voice)
+ *  - Sarvam AI Samvaad + Bulbul/Saaras (~₹3.00–₹3.50/min, native Hinglish)
  */
 class VoiceAiController extends Controller
 {
     private $db;
     private ElevenLabsService $el;
+    private SarvamService $sarvam;
 
     public function __construct()
     {
         $this->db = Database::getConnection('con');
         $this->ensureTables();
         $this->el = new ElevenLabsService($this->db);
+        $this->sarvam = new SarvamService($this->db);
     }
 
     private function ensureTables(): void
@@ -35,6 +36,7 @@ class VoiceAiController extends Controller
         @mysqli_query($this->db, "CREATE TABLE IF NOT EXISTS lead_calls (
             id INT AUTO_INCREMENT PRIMARY KEY,
             lead_id INT NOT NULL DEFAULT 0,
+            provider VARCHAR(24) NOT NULL DEFAULT 'elevenlabs',
             conversation_id VARCHAR(120) NOT NULL,
             agent_id VARCHAR(120) NOT NULL DEFAULT '',
             caller_phone VARCHAR(40) NOT NULL DEFAULT '',
@@ -56,6 +58,14 @@ class VoiceAiController extends Controller
             INDEX idx_lead_calls (lead_id),
             INDEX idx_call_created (created_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $lcCols = [];
+        if ($cr = @mysqli_query($this->db, "SHOW COLUMNS FROM lead_calls")) {
+            while ($cRow = mysqli_fetch_assoc($cr)) $lcCols[$cRow['Field']] = true;
+        }
+        if (!isset($lcCols['provider'])) {
+            @mysqli_query($this->db, "ALTER TABLE lead_calls ADD COLUMN provider VARCHAR(24) NOT NULL DEFAULT 'elevenlabs' AFTER lead_id");
+        }
 
         @mysqli_query($this->db, "CREATE TABLE IF NOT EXISTS lead_appointments (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -236,6 +246,39 @@ class VoiceAiController extends Controller
                         @mysqli_stmt_execute($stmt);
                         mysqli_stmt_close($stmt);
                         $synced++;
+                    }
+                }
+            }
+
+            // Also sync Sarvam AI Samvaad interactions if configured
+            if ($this->sarvam->isSamvaadConfigured()) {
+                $sRes = $this->sarvam->listInteractions(25);
+                if (!empty($sRes['ok'])) {
+                    foreach (($sRes['interactions'] ?? []) as $si) {
+                        $scid = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($si['interaction_id'] ?? $si['attempt_id'] ?? $si['id'] ?? ''));
+                        if ($scid === '') continue;
+                        $sStatusRaw = strtolower((string)($si['status'] ?? 'completed'));
+                        $sStatus = in_array($sStatusRaw, ['failed', 'missed', 'no_answer', 'busy'], true) ? 'failed' : 'completed';
+                        $sDur = (int)round((float)($si['duration_secs'] ?? $si['duration'] ?? 0));
+                        $sSum = trim((string)($si['summary'] ?? $si['transcript_summary'] ?? ''));
+                        $sPhoneRaw = trim((string)($si['user_phone_number'] ?? $si['customer_phone'] ?? $si['phone'] ?? ''));
+                        $sPhone = ($sPhoneRaw !== '' && stripos($sPhoneRaw, 'user_') !== 0 && !preg_match('/[a-zA-Z]{2,}/', $sPhoneRaw)) ? $sPhoneRaw : '';
+                        $sTrans = is_string($si['transcript'] ?? null) ? trim($si['transcript']) : '';
+                        $sAppId = $this->sarvam->getSettings()['sarvam_app_id'] ?? 'sarvam_samvaad';
+
+                        $stmtS = @mysqli_prepare($this->db, "INSERT INTO lead_calls (lead_id, provider, conversation_id, agent_id, caller_phone, direction, status, duration_secs, summary, transcript_text)
+                            VALUES (0, 'sarvam', ?, ?, ?, 'outbound', ?, ?, ?, ?)
+                            ON DUPLICATE KEY UPDATE
+                                provider = 'sarvam',
+                                status = VALUES(status),
+                                duration_secs = IF(VALUES(duration_secs) > 0, VALUES(duration_secs), duration_secs),
+                                summary = IF(VALUES(summary) != '', VALUES(summary), summary),
+                                transcript_text = IF(VALUES(transcript_text) != '', VALUES(transcript_text), transcript_text)");
+                        if ($stmtS) {
+                            mysqli_stmt_bind_param($stmtS, 'ssssiss', $scid, $sAppId, $sPhone, $sStatus, $sDur, $sSum, $sTrans);
+                            if (@mysqli_stmt_execute($stmtS)) $synced++;
+                            mysqli_stmt_close($stmtS);
+                        }
                     }
                 }
             }
@@ -450,14 +493,28 @@ class VoiceAiController extends Controller
             $this->jsonOut(['ok' => true, 'message' => "Trial scheduled for {$name} on {$date} at {$slot}."]);
         }
 
-        // 8. Place outbound phone call via connected SIP / Twilio number
+        // 8. Place outbound phone call via ACTIVE provider (ElevenLabs SIP/Twilio OR Sarvam AI Samvaad)
         if ($act === 'place_call') {
             $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
             $to = preg_replace('/[^\d+]/', '', trim((string)($body['to_number'] ?? '')));
             if (strlen(preg_replace('/\D+/', '', $to)) === 10) $to = '+91' . preg_replace('/\D+/', '', $to);
+            $activeProv = strtolower(trim((string)($body['provider_engine'] ?? $this->sarvam->getActiveProvider())));
+            $leadId = (int)($body['lead_id'] ?? 0);
+
+            if ($activeProv === 'sarvam') {
+                $res = $this->sarvam->createOutboundCall(
+                    $to,
+                    'https://srishringarr.com/API/v1/voice-agent-webhook.php?provider=sarvam',
+                    $leadId > 0 ? ['lead_id' => (string)$leadId] : []
+                );
+                if (!$res['ok']) {
+                    $this->jsonOut(['ok' => false, 'error' => $res['error'] ?? 'Sarvam outbound call failed'], (int)($res['status'] ?: 502));
+                }
+                $this->jsonOut(['ok' => true, 'provider' => 'sarvam', 'message' => "Sarvam AI call initiated to {$to}!", 'data' => $res['data'] ?? []]);
+            }
+
             $phoneId = trim((string)($body['phone_number_id'] ?? $this->el->getSettings()['elevenlabs_phone_number_id'] ?? ''));
             $provider = ($body['provider'] ?? 'sip') === 'twilio' ? 'twilio' : 'sip';
-            $leadId = (int)($body['lead_id'] ?? 0);
             $dynVars = [];
             if ($leadId > 0) $dynVars['lead_id'] = (string)$leadId;
             if ($to !== '') $dynVars['customer_phone'] = $to;
@@ -466,7 +523,140 @@ class VoiceAiController extends Controller
             if (!$res['ok']) {
                 $this->jsonOut(['ok' => false, 'error' => $res['error'] ?? 'Outbound call failed'], (int)($res['status'] ?: 502));
             }
-            $this->jsonOut(['ok' => true, 'message' => "Call initiated to {$to}!", 'data' => $res['data'] ?? []]);
+            $this->jsonOut(['ok' => true, 'provider' => 'elevenlabs', 'message' => "ElevenLabs call initiated to {$to}!", 'data' => $res['data'] ?? []]);
+        }
+
+        // 8b. Switch Active Voice AI Provider ('elevenlabs' <-> 'sarvam')
+        if ($act === 'set_provider') {
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+            $chosen = $this->sarvam->setActiveProvider((string)($body['provider'] ?? 'elevenlabs'));
+            $label = $chosen === 'sarvam' ? 'Sarvam AI (~₹3.00–₹3.50/min)' : 'ElevenLabs (~₹9.30/min)';
+            $this->jsonOut(['ok' => true, 'active_provider' => $chosen, 'message' => "Active Voice AI switched to {$label}"]);
+        }
+
+        // 8c. Save Sarvam AI credentials & voice preferences
+        if ($act === 'save_sarvam_settings') {
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+            $plainKeys = [
+                'sarvam_org_id', 'sarvam_workspace_id', 'sarvam_app_id',
+                'sarvam_app_version', 'sarvam_connection_id', 'sarvam_agent_phone',
+                'sarvam_speaker', 'sarvam_tts_model', 'sarvam_language', 'sarvam_pace',
+            ];
+            foreach ($plainKeys as $pk) {
+                if (array_key_exists($pk, $body)) {
+                    $this->sarvam->saveSetting($pk, trim((string)$body[$pk]));
+                }
+            }
+            foreach (['sarvam_api_key', 'sarvam_samvaad_api_key'] as $sk) {
+                if (!empty($body[$sk])) {
+                    $this->sarvam->saveSetting($sk, trim((string)$body[$sk]));
+                }
+            }
+            $s = $this->sarvam->getSettings();
+            $this->jsonOut([
+                'ok' => true,
+                'message' => 'Sarvam AI settings saved to site_settings.',
+                'sarvam_key_set' => $s['sarvam_api_key'] !== '',
+                'samvaad_ready'  => $this->sarvam->isSamvaadConfigured(),
+            ]);
+        }
+
+        // 8d. Hybrid Sarvam AI Voice Turn (Mic Audio -> Saaras v4 STT -> Gemini + Live SKU -> Bulbul TTS!)
+        if ($act === 'sarvam_chat_turn') {
+            $userText = '';
+            $detectedLang = '';
+            $leadId = (int)($_POST['lead_id'] ?? 0);
+            $historyRaw = $_POST['history'] ?? '[]';
+
+            if (!empty($_FILES['audio']['tmp_name'])) {
+                $stt = $this->sarvam->speechToText($_FILES['audio']['tmp_name'], (string)($_FILES['audio']['type'] ?? 'audio/webm'), null, 'codemix');
+                if (!$stt['ok']) {
+                    $this->jsonOut(['ok' => false, 'error' => $stt['error'] ?? 'Sarvam STT failed'], (int)($stt['status'] ?: 502));
+                }
+                $userText = $stt['transcript'];
+                $detectedLang = $stt['language_code'];
+            } else {
+                $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+                $userText = trim((string)($body['text'] ?? ''));
+                $leadId = (int)($body['lead_id'] ?? $leadId);
+                $historyRaw = is_array($body['history'] ?? null) ? json_encode($body['history']) : (string)($body['history'] ?? '[]');
+            }
+
+            if ($userText === '') {
+                $this->jsonOut(['ok' => false, 'error' => 'Please speak or type a message first.'], 422);
+            }
+
+            $history = json_decode($historyRaw, true);
+            if (!is_array($history)) $history = [];
+
+            $leadCtx = null;
+            if ($leadId > 0 && $this->db) {
+                $leadCtx = mysqli_fetch_assoc(@mysqli_query($this->db, "SELECT id, name, phone, location, event_date, budget, product_sku, subject, message FROM leads WHERE id = $leadId LIMIT 1"));
+            }
+
+            // Live catalog SKU detection inside user's message (reuses Models\ProductModel!)
+            $catalogFacts = '';
+            if (preg_match('/\b([A-Za-z]{1,4}\d{3,6}(?:[-\/]\d+)?)\b/', $userText, $m)) {
+                try {
+                    $skuTok = str_replace('/', '-', strtoupper($m[1]));
+                    $pm = new \Models\ProductModel();
+                    $found = $pm->getProducts(['search' => $skuTok, 'limit' => 2]);
+                    if (empty($found)) {
+                        $baseTok = explode('-', $skuTok)[0];
+                        $found = $pm->getProducts(['search' => $baseTok, 'limit' => 2]);
+                    }
+                    if (!empty($found)) {
+                        $p = $found[0];
+                        $d = $p['details'] ?? [];
+                        $catalogFacts = 'LIVE CATALOG MATCH: ' . $p['name'] . ' (SKU ' . $p['code'] . '), Stock=' . (int)($d['quantity'] ?? 0)
+                            . ', 3-Day Rent=₹' . round((float)($d['rent_price'] ?? 0))
+                            . ', Deposit=₹' . round((float)($d['deposit'] ?? 0))
+                            . ', Buy=₹' . round((float)($d['sale_price'] ?? 0));
+                    }
+                } catch (\Throwable $e) {}
+            }
+
+            $gemini = new SeoGeminiService();
+            if (!$gemini->isConfigured()) {
+                $this->jsonOut(['ok' => false, 'error' => 'Gemini API Key is missing in new_admin/Config/secrets.php.'], 400);
+            }
+
+            $histLines = [];
+            foreach (array_slice($history, -8) as $h) {
+                if (!is_array($h)) continue;
+                $histLines[] = (($h['role'] ?? '') === 'agent' ? 'Tara' : 'Customer') . ': ' . ($h['text'] ?? '');
+            }
+            $prompt = "You are Tara, the warm, crisp Bridal Stylist at Sri Shringarr Fashion Studio, विले पार्ले ईस्ट (Vile Parle East), Mumbai.\n"
+                . "Rules: Reply in 1-2 short natural conversational sentences matching the caller's exact language (Hindi, Hinglish, Marathi, Gujarati, or English). Always write Vile Parle as 'विले पार्ले' in Hindi/Hinglish so Indian TTS pronounces it authentically. Studio hours: Tue–Sun 11 AM–8 PM IST, CLOSED MONDAYS. Pan-India courier 2–3 days. WhatsApp: +91 74004 13163. Never invent prices.\n"
+                . ($leadCtx ? ('Lead Context: ' . json_encode($leadCtx, JSON_UNESCAPED_UNICODE) . "\n") : '')
+                . ($catalogFacts !== '' ? ($catalogFacts . "\n") : '')
+                . (!empty($histLines) ? ("Recent conversation:\n" . implode("\n", $histLines) . "\n") : '')
+                . "Customer: {$userText}\nTara:";
+
+            $gRes = $gemini->generate($prompt, false, 0.35, 25, 'fast');
+            if (!$gRes['ok']) {
+                $this->jsonOut(['ok' => false, 'error' => $gRes['error'] ?? 'Gemini reply failed'], 502);
+            }
+            $replyText = trim((string)($gRes['text'] ?? ''));
+
+            // Synthesize Indian voice via Sarvam Bulbul TTS
+            $ttsLang = $detectedLang !== '' ? $detectedLang : ($this->sarvam->getSettings()['sarvam_language'] ?: 'hi-IN');
+            if (!preg_match('/[\x{0900}-\x{097F}]/u', $replyText) && !preg_match('/[\x{0A80}-\x{0AFF}]/u', $replyText) && $detectedLang === '') {
+                $ttsLang = 'en-IN';
+            }
+            $tts = $this->sarvam->textToSpeech($replyText, $ttsLang);
+
+            $this->jsonOut([
+                'ok'           => true,
+                'provider'     => 'sarvam',
+                'user_text'    => $userText,
+                'reply_text'   => $replyText,
+                'audio_base64' => $tts['ok'] ? $tts['audio'] : '',
+                'audio_mime'   => $tts['ok'] ? $tts['mime'] : 'audio/wav',
+                'tts_warning'  => $tts['ok'] ? '' : ($tts['error'] ?? ''),
+                'catalog_hit'  => $catalogFacts !== '',
+                'language'     => $ttsLang,
+            ]);
         }
 
         // 9. Search leads for quick "Simulate / Call as Lead" picker
@@ -510,6 +700,10 @@ class VoiceAiController extends Controller
         }
 
         $settings = $this->el->getSettings();
+        $sarvamSettings = $this->sarvam->getSettings();
+        $activeProvider = $this->sarvam->getActiveProvider();
+        $sarvamSpeakers = SarvamService::SPEAKERS;
+        $sarvamLanguages = SarvamService::LANGUAGES;
         $toolToken = $this->el->ensureToolToken();
         $preselectLeadId = (int)($_GET['lead_id'] ?? 0);
         $preselectLead = null;
@@ -569,7 +763,8 @@ class VoiceAiController extends Controller
 
         $baseWebhook = 'https://srishringarr.com/API/v1/voice-agent-webhook.php';
         $webhookUrls = [
-            'Post-Call Webhook (Transcript & Audio)' => $baseWebhook,
+            'ElevenLabs Post-Call Webhook'           => $baseWebhook,
+            'Sarvam AI Post-Call Webhook'            => $baseWebhook . '?provider=sarvam',
             'Tool: lead_context'                     => $baseWebhook . '?tool=lead_context',
             'Tool: lookup_product (Live SKU/Price)'  => $baseWebhook . '?tool=lookup_product',
             'Tool: check_slots (Closed Mondays)'     => $baseWebhook . '?tool=check_slots',
