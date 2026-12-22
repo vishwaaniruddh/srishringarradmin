@@ -606,6 +606,9 @@
         let nextPlayTime = 0;
         let activeSources = [];
         let outputSampleRate = 16000;
+        let wsInitPromise = null;
+        let wsInitResolve = null;
+        let streamingAgentBubble = null;
 
         function showToast(msg) {
             const el = document.getElementById('vai-toast');
@@ -709,11 +712,16 @@
                 }
 
                 ws = new WebSocket(data.signed_url);
+                wsInitPromise = new Promise(r => { wsInitResolve = r; });
+                streamingAgentBubble = null;
                 ws.onopen = () => {
                     const init = {
                         type: 'conversation_initiation_client_data',
                         dynamic_variables: {},
                     };
+                    if (!withMic) {
+                        init.conversation_config_override = { conversation: { text_only: true } };
+                    }
                     if (data.lead) {
                         init.dynamic_variables.lead_id = String(data.lead.id || '');
                         init.dynamic_variables.customer_name = String(data.lead.name || '');
@@ -749,17 +757,51 @@
                         const fmt = String(msg.conversation_initiation_metadata_event?.agent_output_audio_format || 'pcm_16000');
                         const m = fmt.match(/(\d{4,5})/);
                         if (m) outputSampleRate = parseInt(m[1], 10);
+                        if (wsInitResolve) { wsInitResolve(); wsInitResolve = null; }
                     } else if (msg.type === 'audio' || msg.type === 'audio_event') {
                         const b64 = msg.audio_event?.audio_base_64 || msg.audio_base_64 || '';
                         if (withMic && b64) playPcmBase64(b64);
                     } else if (msg.type === 'interruption') {
                         clearAudioQueue();
+                        streamingAgentBubble = null;
                     } else if (msg.type === 'user_transcript') {
                         const t = msg.user_transcription_event?.user_transcript || '';
                         if (t) appendBubble('user', t);
+                    } else if (msg.type === 'agent_chat_response_part') {
+                        const part = msg.text_response_part || {};
+                        if (part.type === 'start') {
+                            streamingAgentBubble = document.createElement('div');
+                            streamingAgentBubble.className = 'chat-bubble chat-bubble-agent';
+                            streamingAgentBubble.textContent = '';
+                            document.getElementById('console-log')?.appendChild(streamingAgentBubble);
+                        } else if (part.type === 'delta' && streamingAgentBubble) {
+                            streamingAgentBubble.textContent += (part.text || '');
+                            const log = document.getElementById('console-log');
+                            if (log) log.scrollTop = log.scrollHeight;
+                        } else if (part.type === 'stop') {
+                            // Keep streamingAgentBubble reference until final agent_response reconciles it
+                        }
                     } else if (msg.type === 'agent_response') {
                         const t = msg.agent_response_event?.agent_response || '';
-                        if (t) appendBubble('agent', t);
+                        if (t) {
+                            const log = document.getElementById('console-log');
+                            if (streamingAgentBubble) {
+                                streamingAgentBubble.textContent = t;
+                                streamingAgentBubble = null;
+                            } else if (log && log.lastElementChild?.classList.contains('chat-bubble-agent') && log.lastElementChild.textContent.trim() === t.trim()) {
+                                // Already rendered verbatim by streaming chunks
+                            } else {
+                                appendBubble('agent', t);
+                            }
+                        }
+                    } else if (msg.type === 'agent_response_correction') {
+                        const t = msg.agent_response_correction_event?.corrected_agent_response || '';
+                        const log = document.getElementById('console-log');
+                        if (t && log && log.lastElementChild?.classList.contains('chat-bubble-agent')) {
+                            log.lastElementChild.textContent = t;
+                        }
+                    } else if (msg.type === 'error') {
+                        appendBubble('sys', 'Agent error: ' + JSON.stringify(msg));
                     }
                 };
 
@@ -807,7 +849,9 @@
             inp.value = '';
             if (!ws || ws.readyState !== 1) {
                 await startConsoleSession(false);
-                await new Promise(r => setTimeout(r, 900));
+                if (wsInitPromise) {
+                    await Promise.race([wsInitPromise, new Promise(r => setTimeout(r, 4000))]);
+                }
             }
             if (ws && ws.readyState === 1) {
                 appendBubble('user', text);
