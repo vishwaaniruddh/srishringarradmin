@@ -23,14 +23,17 @@ class SarvamService
     private array $settings = [];
 
     public const SPEAKERS = [
-        'anushka'            => 'Anushka (Warm Female)',
-        'manisha'            => 'Manisha (Friendly Female)',
-        'vidya'              => 'Vidya (Professional Female)',
-        'arya'               => 'Arya (Bright Female)',
-        'simran_en_customer' => 'Simran (Customer Care - v4)',
-        'ritu'               => 'Ritu (Conversational Female)',
-        'priya'              => 'Priya (Soft Female)',
-        'neha'               => 'Neha (Young Female)',
+        'simran'   => 'Simran (Warm Female - v3)',
+        'priya'    => 'Priya (Soft Female - v3)',
+        'ritu'     => 'Ritu (Conversational Female - v3)',
+        'neha'     => 'Neha (Young Female - v3)',
+        'kavya'    => 'Kavya (Expressive Female - v3)',
+        'ishita'   => 'Ishita (Bright Female - v3)',
+        'shreya'   => 'Shreya (Clear Female - v3)',
+        'tanya'    => 'Tanya (Friendly Female - v3)',
+        'shruti'   => 'Shruti (Calm Female - v3)',
+        'rupali'   => 'Rupali (Polite Female - v3)',
+        'simran_en_customer' => 'Simran Customer Care (v4-flash)',
     ];
 
     public const LANGUAGES = [
@@ -74,7 +77,7 @@ class SarvamService
             'sarvam_app_version'     => '1',
             'sarvam_connection_id'   => '',
             'sarvam_agent_phone'     => '',
-            'sarvam_speaker'         => 'anushka',
+            'sarvam_speaker'         => 'simran',
             'sarvam_tts_model'       => 'bulbul:v3',
             'sarvam_language'        => 'hi-IN',
             'sarvam_pace'            => '1.15',
@@ -168,10 +171,10 @@ class SarvamService
         if ($code >= 200 && $code < 300) {
             return ['ok' => true, 'status' => $code, 'data' => is_array($decoded) ? $decoded : []];
         }
-        $msg = is_array($decoded)
-            ? (string)($decoded['error']['message'] ?? $decoded['message'] ?? $decoded['detail'] ?? substr((string)$resp, 0, 220))
+        $rawMsg = is_array($decoded)
+            ? ($decoded['error']['message'] ?? $decoded['message'] ?? $decoded['detail'] ?? substr((string)$resp, 0, 220))
             : substr((string)$resp, 0, 220);
-        if (is_array($msg)) $msg = json_encode($msg);
+        $msg = is_array($rawMsg) ? json_encode($rawMsg, JSON_UNESCAPED_UNICODE) : (string)$rawMsg;
         return ['ok' => false, 'status' => $code, 'error' => "Sarvam HTTP {$code}: {$msg}", 'data' => is_array($decoded) ? $decoded : []];
     }
 
@@ -192,7 +195,7 @@ class SarvamService
 
         $model = trim((string)($this->settings['sarvam_tts_model'] ?? 'bulbul:v3'));
         $lang = $langCode ?: ($this->settings['sarvam_language'] ?: 'hi-IN');
-        $spk = $speaker ?: ($this->settings['sarvam_speaker'] ?: 'anushka');
+        $spk = $speaker ?: ($this->settings['sarvam_speaker'] ?: 'simran');
         $spd = max(0.5, min(2.0, (float)($pace ?? $this->settings['sarvam_pace'] ?? 1.15)));
 
         $payload = [
@@ -321,7 +324,12 @@ class SarvamService
         $orgId = rawurlencode($this->settings['sarvam_org_id']);
         $wsId  = rawurlencode($this->settings['sarvam_workspace_id']);
         $appId = rawurlencode($this->settings['sarvam_app_id']);
-        $url   = self::SAMVAAD_BASE . "/analytics/v1/{$orgId}/{$wsId}/{$appId}/interactions?limit=" . max(1, min(100, $limit));
+        $qs = http_build_query([
+            'start_datetime' => gmdate('Y-m-d\TH:i:s\Z', time() - 30 * 86400),
+            'end_datetime'   => gmdate('Y-m-d\TH:i:s\Z'),
+            'limit'          => max(1, min(100, $limit)),
+        ]);
+        $url   = self::SAMVAAD_BASE . "/analytics/v1/{$orgId}/{$wsId}/{$appId}/interactions?{$qs}";
         $res   = $this->jsonRequest('GET', $url, ['X-API-Key: ' . $apiKey], null, 25);
         if (!$res['ok']) return $res;
         $raw = $res['data'];

@@ -682,7 +682,7 @@
                                                 <label class="shadcn-label text-[11px]">Voice Speaker</label>
                                                 <select id="sv-speaker" class="shadcn-select h-8 py-0 text-xs">
                                                     <?php foreach ($sarvamSpeakers as $sk => $sv): ?>
-                                                        <option value="<?php echo htmlspecialchars($sk); ?>" <?php echo ($sarvamSettings['sarvam_speaker'] ?? 'anushka') === $sk ? 'selected' : ''; ?>><?php echo htmlspecialchars($sv); ?></option>
+                                                        <option value="<?php echo htmlspecialchars($sk); ?>" <?php echo ($sarvamSettings['sarvam_speaker'] ?? 'simran') === $sk ? 'selected' : ''; ?>><?php echo htmlspecialchars($sv); ?></option>
                                                     <?php endforeach; ?>
                                                 </select>
                                             </div>
