@@ -21,7 +21,7 @@ if ($isCheckoutVisitors) $isAnalytics = false;
 
 $isDiscountsActive = in_array($currentController, ['discount', 'coupon'], true) || ($currentController === 'commerce' && in_array($currentAction, ['shipping', 'payment', 'offers', 'index'], true));
 
-$isAiActive = in_array($currentController, ['aianalytics', 'aimodels', 'allinonewriter', 'video_generator', 'videogenerator', 'seo_agent', 'seoagent']) || 
+$isAiActive = in_array($currentController, ['aianalytics', 'aimodels', 'allinonewriter', 'video_generator', 'videogenerator', 'seo_agent', 'seoagent', 'search_engine', 'searchengine']) || 
               ($currentController === 'product' && in_array($currentAction, ['bulkaiwriter', 'desccorrector']));
 
 $isGoogleActive = ($currentController === 'google');
@@ -659,6 +659,11 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                     <li class="<?php echo in_array($currentController, ['seo_agent', 'seoagent']) ? 'active' : ''; ?>">
                         <a href="index.php?controller=seo_agent">
                             <i class="fa-solid fa-magnifying-glass-chart"></i> AI SEO Agent
+                        </a>
+                    </li>
+                    <li class="<?php echo in_array($currentController, ['search_engine', 'searchengine']) ? 'active' : ''; ?>">
+                        <a href="index.php?controller=search_engine">
+                            <i class="fa-solid fa-magnifying-glass"></i> Search Engine
                         </a>
                     </li>
                     <li class="<?php echo ($currentController === 'allinonewriter') ? 'active' : ''; ?>">
