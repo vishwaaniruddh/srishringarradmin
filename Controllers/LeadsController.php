@@ -125,6 +125,96 @@ class LeadsController extends Controller
             INDEX idx_lead (lead_id),
             INDEX idx_created (created_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        @mysqli_query($this->db, "CREATE TABLE IF NOT EXISTS site_settings (
+            setting_key VARCHAR(100) PRIMARY KEY,
+            setting_value TEXT,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        @mysqli_query($this->db, "CREATE TABLE IF NOT EXISTS lead_calls (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            lead_id INT NOT NULL DEFAULT 0,
+            conversation_id VARCHAR(120) NOT NULL,
+            agent_id VARCHAR(120) NOT NULL DEFAULT '',
+            caller_phone VARCHAR(40) NOT NULL DEFAULT '',
+            direction VARCHAR(20) NOT NULL DEFAULT 'outbound',
+            status VARCHAR(32) NOT NULL DEFAULT 'completed',
+            duration_secs INT NOT NULL DEFAULT 0,
+            summary TEXT NULL,
+            transcript_text MEDIUMTEXT NULL,
+            transcript_json MEDIUMTEXT NULL,
+            evaluation_json TEXT NULL,
+            audio_file VARCHAR(255) NOT NULL DEFAULT '',
+            audio_bytes INT NOT NULL DEFAULT 0,
+            booked_slot VARCHAR(100) NOT NULL DEFAULT '',
+            failure_reason VARCHAR(255) NOT NULL DEFAULT '',
+            raw_payload MEDIUMTEXT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uniq_conv_id (conversation_id),
+            INDEX idx_lead_calls (lead_id),
+            INDEX idx_call_created (created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        @mysqli_query($this->db, "CREATE TABLE IF NOT EXISTS lead_appointments (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            lead_id INT NOT NULL DEFAULT 0,
+            customer_name VARCHAR(150) NOT NULL,
+            customer_phone VARCHAR(40) NOT NULL DEFAULT '',
+            appointment_type VARCHAR(32) NOT NULL DEFAULT 'studio_trial',
+            appointment_date DATE NOT NULL,
+            slot_time VARCHAR(24) NOT NULL,
+            product_sku VARCHAR(120) NOT NULL DEFAULT '',
+            notes TEXT NULL,
+            status VARCHAR(24) NOT NULL DEFAULT 'scheduled',
+            source VARCHAR(32) NOT NULL DEFAULT 'ai_voice',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_appt_date (appointment_date, slot_time),
+            INDEX idx_appt_lead (lead_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    }
+
+    private function getVoiceRecordingsDir(): string
+    {
+        $dir = dirname(__DIR__, 2) . '/API/storage/call_recordings';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0750, true);
+        }
+        return $dir;
+    }
+
+    private function getVoiceSettings(): array
+    {
+        $keys = ['elevenlabs_agent_id', 'elevenlabs_api_key', 'elevenlabs_webhook_secret', 'voice_tool_token'];
+        $out = [
+            'elevenlabs_agent_id'       => '',
+            'elevenlabs_api_key'        => '',
+            'elevenlabs_webhook_secret' => '',
+            'voice_tool_token'          => '',
+        ];
+        if (!$this->db) return $out;
+        $in = "'" . implode("','", $keys) . "'";
+        if ($r = @mysqli_query($this->db, "SELECT setting_key, setting_value FROM site_settings WHERE setting_key IN ($in)")) {
+            while ($row = mysqli_fetch_assoc($r)) {
+                $k = (string)$row['setting_key'];
+                if (array_key_exists($k, $out)) {
+                    $out[$k] = trim((string)$row['setting_value']);
+                }
+            }
+        }
+        return $out;
+    }
+
+    private function saveVoiceSetting(string $key, string $val): void
+    {
+        if (!$this->db) return;
+        $stmt = @mysqli_prepare($this->db, "INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+        if ($stmt) {
+            mysqli_stmt_bind_param($stmt, 'ss', $key, $val);
+            @mysqli_stmt_execute($stmt);
+            mysqli_stmt_close($stmt);
+        }
     }
 
     private function jsonOut(array $payload, int $status = 200): void
@@ -724,7 +814,26 @@ class LeadsController extends Controller
             if ($rr = @mysqli_query($this->db, "SELECT * FROM lead_responses WHERE lead_id = $id ORDER BY id DESC LIMIT 50")) {
                 while ($row = mysqli_fetch_assoc($rr)) $responses[] = $row;
             }
-            $this->jsonOut(['ok' => true, 'lead' => $lead, 'responses' => $responses]);
+            $calls = [];
+            if ($rc = @mysqli_query($this->db, "SELECT id, lead_id, conversation_id, agent_id, caller_phone, direction, status, duration_secs, summary, transcript_text, audio_file, audio_bytes, booked_slot, failure_reason, created_at FROM lead_calls WHERE lead_id = $id ORDER BY id DESC LIMIT 20")) {
+                while ($row = mysqli_fetch_assoc($rc)) {
+                    $hasAudio = ($row['audio_file'] ?? '') !== '' && is_file($this->getVoiceRecordingsDir() . '/' . basename((string)$row['audio_file']));
+                    $row['has_audio'] = $hasAudio;
+                    $row['audio_url'] = $hasAudio ? ('index.php?controller=leads&action=ajax&act=call_audio&id=' . (int)$row['id']) : '';
+                    $calls[] = $row;
+                }
+            }
+            $appointments = [];
+            if ($ra = @mysqli_query($this->db, "SELECT * FROM lead_appointments WHERE lead_id = $id ORDER BY appointment_date DESC, id DESC LIMIT 15")) {
+                while ($row = mysqli_fetch_assoc($ra)) $appointments[] = $row;
+            }
+            $this->jsonOut([
+                'ok'           => true,
+                'lead'         => $lead,
+                'responses'    => $responses,
+                'calls'        => $calls,
+                'appointments' => $appointments,
+            ]);
         }
 
         // 4. Add response / call note / WhatsApp reply to timeline
@@ -1092,6 +1201,174 @@ class LeadsController extends Controller
             $this->jsonOut(['ok' => true, 'items' => $items]);
         }
 
+        // Voice AI Setup & Settings (ElevenLabs Conversational AI + Webhook Token)
+        if ($act === 'voice_setup') {
+            $vs = $this->getVoiceSettings();
+            if ($vs['voice_tool_token'] === '') {
+                $vs['voice_tool_token'] = bin2hex(random_bytes(16));
+                $this->saveVoiceSetting('voice_tool_token', $vs['voice_tool_token']);
+            }
+            $recentCalls = [];
+            if ($rc = @mysqli_query($this->db, "SELECT c.id, c.lead_id, c.conversation_id, c.caller_phone, c.direction, c.status, c.duration_secs, c.summary, c.audio_file, c.failure_reason, c.created_at, IFNULL(l.name, '') lead_name FROM lead_calls c LEFT JOIN leads l ON l.id = c.lead_id ORDER BY c.id DESC LIMIT 12")) {
+                while ($row = mysqli_fetch_assoc($rc)) {
+                    $hasAudio = ($row['audio_file'] ?? '') !== '' && is_file($this->getVoiceRecordingsDir() . '/' . basename((string)$row['audio_file']));
+                    $row['has_audio'] = $hasAudio;
+                    $row['audio_url'] = $hasAudio ? ('index.php?controller=leads&action=ajax&act=call_audio&id=' . (int)$row['id']) : '';
+                    $recentCalls[] = $row;
+                }
+            }
+            $upcomingAppts = [];
+            if ($ra = @mysqli_query($this->db, "SELECT * FROM lead_appointments WHERE status = 'scheduled' AND appointment_date >= CURDATE() ORDER BY appointment_date ASC, slot_time ASC LIMIT 12")) {
+                while ($row = mysqli_fetch_assoc($ra)) $upcomingAppts[] = $row;
+            }
+            $baseWebhook = 'https://srishringarr.com/API/v1/voice-agent-webhook.php';
+            $this->jsonOut([
+                'ok' => true,
+                'settings' => [
+                    'elevenlabs_agent_id'     => $vs['elevenlabs_agent_id'],
+                    'voice_tool_token'        => $vs['voice_tool_token'],
+                    'api_key_configured'      => $vs['elevenlabs_api_key'] !== '',
+                    'webhook_secret_set'      => $vs['elevenlabs_webhook_secret'] !== '',
+                ],
+                'urls' => [
+                    'post_call'          => $baseWebhook,
+                    'lead_context'       => $baseWebhook . '?tool=lead_context',
+                    'lookup_product'     => $baseWebhook . '?tool=lookup_product',
+                    'check_slots'        => $baseWebhook . '?tool=check_slots',
+                    'book_trial'         => $baseWebhook . '?tool=book_trial',
+                    'send_whatsapp_link' => $baseWebhook . '?tool=send_whatsapp_link',
+                ],
+                'recent_calls'          => $recentCalls,
+                'upcoming_appointments' => $upcomingAppts,
+            ]);
+        }
+
+        if ($act === 'save_voice_settings') {
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+            if (isset($body['elevenlabs_agent_id'])) {
+                $this->saveVoiceSetting('elevenlabs_agent_id', trim((string)$body['elevenlabs_agent_id']));
+            }
+            if (!empty($body['elevenlabs_api_key'])) {
+                $this->saveVoiceSetting('elevenlabs_api_key', trim((string)$body['elevenlabs_api_key']));
+            }
+            if (!empty($body['elevenlabs_webhook_secret'])) {
+                $this->saveVoiceSetting('elevenlabs_webhook_secret', trim((string)$body['elevenlabs_webhook_secret']));
+            }
+            if (!empty($body['regenerate_token'])) {
+                $this->saveVoiceSetting('voice_tool_token', bin2hex(random_bytes(16)));
+            }
+            $vs = $this->getVoiceSettings();
+            $this->jsonOut([
+                'ok' => true,
+                'message' => 'Voice AI settings saved to site_settings.',
+                'voice_tool_token' => $vs['voice_tool_token'],
+                'api_key_configured' => $vs['elevenlabs_api_key'] !== '',
+                'webhook_secret_set' => $vs['elevenlabs_webhook_secret'] !== '',
+            ]);
+        }
+
+        // Auth-protected audio streaming endpoint with HTTP Range support
+        if ($act === 'call_audio') {
+            $callId = (int)($_GET['id'] ?? 0);
+            if ($callId <= 0) {
+                http_response_code(400);
+                exit('Invalid call ID');
+            }
+            $row = mysqli_fetch_assoc(@mysqli_query($this->db, "SELECT audio_file FROM lead_calls WHERE id = $callId LIMIT 1"));
+            $fileName = basename((string)($row['audio_file'] ?? ''));
+            if ($fileName === '') {
+                http_response_code(404);
+                exit('Recording not available');
+            }
+            $baseDir = realpath($this->getVoiceRecordingsDir());
+            $fullPath = $baseDir ? realpath($baseDir . DIRECTORY_SEPARATOR . $fileName) : false;
+            if (!$baseDir || !$fullPath || strpos($fullPath, $baseDir . DIRECTORY_SEPARATOR) !== 0 || !is_file($fullPath)) {
+                http_response_code(404);
+                exit('Recording file missing');
+            }
+
+            $size = (int)filesize($fullPath);
+            $start = 0;
+            $end = $size - 1;
+
+            header('Content-Type: audio/mpeg');
+            header('Accept-Ranges: bytes');
+            header('Cache-Control: private, max-age=3600');
+            header('X-Content-Type-Options: nosniff');
+
+            if (isset($_SERVER['HTTP_RANGE']) && preg_match('/bytes=(\d*)-(\d*)/i', (string)$_SERVER['HTTP_RANGE'], $m)) {
+                $rStart = $m[1] !== '' ? (int)$m[1] : 0;
+                $rEnd   = $m[2] !== '' ? (int)$m[2] : $end;
+                if ($rStart >= 0 && $rStart <= $rEnd && $rEnd < $size) {
+                    $start = $rStart;
+                    $end = $rEnd;
+                    http_response_code(206);
+                    header("Content-Range: bytes {$start}-{$end}/{$size}");
+                }
+            }
+            $length = $end - $start + 1;
+            header("Content-Length: {$length}");
+            $fp = fopen($fullPath, 'rb');
+            if ($fp) {
+                fseek($fp, $start);
+                $remaining = $length;
+                while ($remaining > 0 && !feof($fp)) {
+                    $chunk = fread($fp, min(8192, $remaining));
+                    if ($chunk === false) break;
+                    echo $chunk;
+                    $remaining -= strlen($chunk);
+                }
+                fclose($fp);
+            }
+            exit;
+        }
+
+        // On-demand fallback: pull MP3 recording from ElevenLabs API if webhook missed audio
+        if ($act === 'fetch_call_audio') {
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+            $callId = (int)($body['call_id'] ?? 0);
+            $row = $callId > 0 ? mysqli_fetch_assoc(@mysqli_query($this->db, "SELECT id, conversation_id FROM lead_calls WHERE id = $callId LIMIT 1")) : null;
+            if (!$row || empty($row['conversation_id'])) {
+                $this->jsonOut(['ok' => false, 'error' => 'Call not found'], 404);
+            }
+            $vs = $this->getVoiceSettings();
+            if ($vs['elevenlabs_api_key'] === '') {
+                $this->jsonOut(['ok' => false, 'error' => 'Configure ElevenLabs API Key in Voice AI Setup first.'], 400);
+            }
+            $convSafe = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)$row['conversation_id']);
+            $url = "https://api.elevenlabs.io/v1/convai/conversations/" . rawurlencode($convSafe) . "/audio";
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_HTTPHEADER     => ['xi-api-key: ' . $vs['elevenlabs_api_key']],
+                CURLOPT_TIMEOUT        => 30,
+                CURLOPT_SSL_VERIFYPEER => true,
+            ]);
+            $audioBin = curl_exec($ch);
+            $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlErr  = curl_error($ch);
+            unset($ch);
+
+            if ($httpCode !== 200 || !is_string($audioBin) || strlen($audioBin) < 100) {
+                $this->jsonOut(['ok' => false, 'error' => "ElevenLabs audio fetch failed (HTTP {$httpCode}): {$curlErr}"], 502);
+            }
+            $dir = $this->getVoiceRecordingsDir();
+            $fileName = $convSafe . '.mp3';
+            file_put_contents($dir . '/' . $fileName, $audioBin, LOCK_EX);
+            $bytes = strlen($audioBin);
+            $stmt = @mysqli_prepare($this->db, "UPDATE lead_calls SET audio_file = ?, audio_bytes = ? WHERE id = ? LIMIT 1");
+            if ($stmt) {
+                mysqli_stmt_bind_param($stmt, 'sii', $fileName, $bytes, $callId);
+                @mysqli_stmt_execute($stmt);
+                mysqli_stmt_close($stmt);
+            }
+            $this->jsonOut([
+                'ok' => true,
+                'audio_bytes' => $bytes,
+                'audio_url' => 'index.php?controller=leads&action=ajax&act=call_audio&id=' . $callId,
+            ]);
+        }
+
         $this->jsonOut(['ok' => false, 'error' => 'Unknown ajax action'], 400);
     }
 
@@ -1393,6 +1670,12 @@ class LeadsController extends Controller
             if ($r = @mysqli_query($this->db, "SELECT * FROM checkout_visitors WHERE " . implode(' AND ', $abListWhere) . " ORDER BY id DESC LIMIT 80")) {
                 while ($row = mysqli_fetch_assoc($r)) $abandonedLeads[] = $row;
             }
+        }
+
+        $voiceStats = ['calls_total' => 0, 'appts_upcoming' => 0];
+        if ($this->db) {
+            $voiceStats['calls_total'] = (int)(mysqli_fetch_row(@mysqli_query($this->db, "SELECT COUNT(*) FROM lead_calls"))[0] ?? 0);
+            $voiceStats['appts_upcoming'] = (int)(mysqli_fetch_row(@mysqli_query($this->db, "SELECT COUNT(*) FROM lead_appointments WHERE status = 'scheduled' AND appointment_date >= CURDATE()"))[0] ?? 0);
         }
 
         $pageTitle = 'Leads Management';

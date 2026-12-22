@@ -184,6 +184,12 @@
                             <p class="text-xs text-slate-500 mt-1">Track trials, Instagram/Flyrobe/Justdial enquiries, SKU lookups, caller follow-ups, and Gemini WhatsApp replies in one workspace.</p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2 shrink-0">
+                            <button type="button" onclick="openVoiceAiModal()" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">
+                                <i class="fa-solid fa-microphone-lines"></i> Voice AI
+                                <?php if (!empty($voiceStats['calls_total']) || !empty($voiceStats['appts_upcoming'])): ?>
+                                    <span class="pill-count"><?php echo (int)($voiceStats['calls_total'] ?? 0); ?></span>
+                                <?php endif; ?>
+                            </button>
                             <button type="button" onclick="toggleSection('ai-copilot-card')" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">
                                 <i class="fa-solid fa-wand-magic-sparkles"></i> AI Copilot
                             </button>
@@ -1135,10 +1141,87 @@
                     <button type="submit" id="btn-save-response" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm w-full">Save Response to Timeline</button>
                 </form>
 
+                <!-- AI Voice Calls, Recordings & Booked Trials -->
+                <div class="shadcn-card mb-0">
+                    <div class="shadcn-card-header py-2.5 px-4">
+                        <span class="font-semibold text-slate-900"><i class="fa-solid fa-headphones mr-1.5 text-slate-500"></i>AI Voice Calls, Recordings &amp; Trials</span>
+                        <button type="button" onclick="openVoiceAiModal()" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Voice AI Setup</button>
+                    </div>
+                    <div class="shadcn-card-body p-3 space-y-3 text-xs">
+                        <div id="drawer-appointments-box" class="hidden space-y-1.5"></div>
+                        <div id="drawer-calls-box" class="text-slate-500">No AI voice calls recorded for this lead yet.</div>
+                    </div>
+                </div>
+
                 <!-- Response Timeline -->
                 <div>
                     <div class="font-semibold text-slate-900 mb-2">Timeline &amp; Call Log</div>
                     <div id="drawer-timeline" class="space-y-2"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- MODAL: ELEVENLABS VOICE AI SETUP, RECENT RECORDINGS & TRIAL BOOKINGS   -->
+    <!-- ====================================================================== -->
+    <div id="voice-ai-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white border border-slate-200 rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-base font-semibold text-slate-900">ElevenLabs Voice AI Studio &amp; Call Recordings</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">Live SKU pricing, Vile Parle trial booking (closed Mondays), transcripts &amp; MP3 recordings inside CRM.</p>
+                </div>
+                <button type="button" onclick="closeModal('voice-ai-modal')" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Close</button>
+            </div>
+            <div class="p-5 overflow-y-auto flex-1 space-y-5 text-xs">
+                <!-- Credentials Form -->
+                <form onsubmit="event.preventDefault(); saveVoiceAiSettings();" class="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
+                    <div class="flex items-center justify-between flex-wrap gap-2">
+                        <span class="font-semibold text-slate-900">ElevenLabs Connection &amp; Security</span>
+                        <span id="voice-security-status" class="shadcn-badge">Loading...</span>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div>
+                            <label class="shadcn-label text-[11px]">ElevenLabs Agent ID</label>
+                            <input type="text" id="v-agent-id" placeholder="agent_..." class="shadcn-input h-8 py-1 text-xs">
+                        </div>
+                        <div>
+                            <label class="shadcn-label text-[11px]">Post-Call Webhook Secret (HMAC)</label>
+                            <input type="password" id="v-webhook-secret" placeholder="wsec_... (leave blank to keep)" class="shadcn-input h-8 py-1 text-xs">
+                        </div>
+                        <div>
+                            <label class="shadcn-label text-[11px]">ElevenLabs API Key (Audio Backup)</label>
+                            <input type="password" id="v-api-key" placeholder="xi-... (leave blank to keep)" class="shadcn-input h-8 py-1 text-xs">
+                        </div>
+                    </div>
+                    <div class="flex flex-col sm:flex-row sm:items-end gap-2">
+                        <div class="flex-1">
+                            <label class="shadcn-label text-[11px]">Custom Tool Header Token (<code>X-Voice-Token</code>)</label>
+                            <input type="text" id="v-tool-token" readonly class="shadcn-input h-8 py-1 text-xs bg-white font-mono">
+                        </div>
+                        <button type="button" onclick="copyText(document.getElementById('v-tool-token').value, 'Tool token copied!')" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Copy Token</button>
+                        <button type="button" onclick="if(confirm('Regenerate token? Existing ElevenLabs tools will need the new token.')) saveVoiceAiSettings(true)" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Regenerate</button>
+                        <button type="submit" id="btn-save-voice" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm">Save Settings</button>
+                    </div>
+                </form>
+
+                <!-- Webhook URLs to paste into ElevenLabs -->
+                <div class="space-y-2">
+                    <div class="font-semibold text-slate-900">Webhook &amp; Custom Tool URLs (Copy into ElevenLabs Dashboard)</div>
+                    <div id="voice-urls-list" class="grid grid-cols-1 md:grid-cols-2 gap-2"></div>
+                </div>
+
+                <!-- Recent AI Calls with inline audio players -->
+                <div class="space-y-2">
+                    <div class="font-semibold text-slate-900">Recent AI Voice Calls &amp; Recordings</div>
+                    <div id="voice-recent-calls" class="space-y-2 text-slate-500">Loading calls...</div>
+                </div>
+
+                <!-- Upcoming Booked Trials -->
+                <div class="space-y-2">
+                    <div class="font-semibold text-slate-900">Upcoming Booked Trials (Vile Parle Studio &amp; Video Calls)</div>
+                    <div id="voice-upcoming-appts" class="space-y-2 text-slate-500">Loading appointments...</div>
                 </div>
             </div>
         </div>
@@ -1305,7 +1388,7 @@
                 const res = await fetch(`${LEADS_AJAX}&act=lead_detail&id=${leadId}`);
                 const data = await res.json();
                 if (!data.ok) throw new Error(data.error || 'Could not load lead');
-                renderDrawerLead(data.lead, data.responses || []);
+                renderDrawerLead(data.lead, data.responses || [], data.calls || [], data.appointments || []);
                 const skuQ = (data.lead.product_sku || '').trim();
                 document.getElementById('drawer-sku-search').value = skuQ;
                 if (skuQ) {
@@ -1318,7 +1401,44 @@
             }
         }
 
-        function renderDrawerLead(lead, responses) {
+        function formatCallDuration(secs) {
+            const s = parseInt(secs || 0, 10);
+            if (!s) return '0s';
+            return s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s` : `${s}s`;
+        }
+
+        function renderCallsHtml(calls) {
+            if (!calls || !calls.length) {
+                return '<p class="text-slate-400 italic">No AI voice calls recorded for this lead yet.</p>';
+            }
+            return calls.map(c => {
+                const audioBlock = c.has_audio
+                    ? `<audio controls preload="none" src="${escHtml(c.audio_url)}" class="w-full h-8 mt-2"></audio>`
+                    : (c.status === 'completed'
+                        ? `<div class="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-500"><span>No MP3 saved yet.</span><button type="button" onclick="fetchMissingCallAudio(${c.id}, this)" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Fetch Audio from ElevenLabs</button></div>`
+                        : '');
+                const transcriptBlock = c.transcript_text
+                    ? `<details class="mt-2"><summary class="cursor-pointer text-[11px] font-medium text-slate-700 hover:text-slate-900">View Full Transcript</summary><pre class="mt-1.5 p-2.5 rounded bg-slate-50 border border-slate-200 text-[11px] text-slate-700 whitespace-pre-wrap font-sans leading-relaxed max-h-48 overflow-y-auto">${escHtml(c.transcript_text)}</pre></details>`
+                    : '';
+                return `
+                    <div class="p-3 rounded-lg bg-white border border-slate-200">
+                        <div class="flex items-center justify-between flex-wrap gap-1.5 text-[10.5px] text-slate-500">
+                            <div class="flex items-center gap-1.5">
+                                <span class="shadcn-badge">${escHtml(c.status)}</span>
+                                <span class="font-medium text-slate-800 uppercase">${escHtml(c.direction || 'call')}</span>
+                                <span>· ${formatCallDuration(c.duration_secs)}</span>
+                            </div>
+                            <span>${escHtml((c.created_at || '').slice(0, 16))}</span>
+                        </div>
+                        ${c.summary ? `<p class="text-slate-800 mt-1.5 leading-snug">${escHtml(c.summary)}</p>` : ''}
+                        ${c.failure_reason ? `<p class="text-slate-600 mt-1 italic">Reason: ${escHtml(c.failure_reason)}</p>` : ''}
+                        ${audioBlock}
+                        ${transcriptBlock}
+                    </div>`;
+            }).join('');
+        }
+
+        function renderDrawerLead(lead, responses, calls = null, appointments = null) {
             activeLeadPhone = String(lead.phone || '');
             document.getElementById('drawer-lead-name').textContent = lead.name || ('Lead #' + lead.id);
             document.getElementById('drawer-lead-meta').textContent =
@@ -1354,6 +1474,28 @@
             document.getElementById('d-budget').value     = lead.budget || '';
             document.getElementById('d-sku').value        = lead.product_sku || '';
             document.getElementById('d-notes').value      = lead.notes || '';
+
+            if (appointments !== null) {
+                const apptBox = document.getElementById('drawer-appointments-box');
+                if (appointments.length) {
+                    apptBox.classList.remove('hidden');
+                    apptBox.innerHTML = appointments.map(a => `
+                        <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-[11px]">
+                            <div>
+                                <span class="font-semibold text-slate-900">${escHtml(a.appointment_type === 'video_call' ? 'Video Call' : 'Studio Trial')}</span>
+                                · ${escHtml(a.appointment_date)} at <strong>${escHtml(a.slot_time)}</strong>
+                                ${a.product_sku ? `<span class="text-slate-500"> · SKU: ${escHtml(a.product_sku)}</span>` : ''}
+                            </div>
+                            <span class="shadcn-badge">${escHtml(a.status)}</span>
+                        </div>`).join('');
+                } else {
+                    apptBox.classList.add('hidden');
+                    apptBox.innerHTML = '';
+                }
+            }
+            if (calls !== null) {
+                document.getElementById('drawer-calls-box').innerHTML = renderCallsHtml(calls);
+            }
 
             const tl = document.getElementById('drawer-timeline');
             if (!responses.length) {
@@ -1660,6 +1802,119 @@
                 out.textContent = 'AI Scoring Error: ' + err.message;
                 btn.disabled = false;
                 btn.innerHTML = '<i class="fa-solid fa-gauge-high"></i> AI Score Unscored (20)';
+            }
+        }
+
+        // --- ElevenLabs Voice AI Setup Modal & Recording Helpers ---
+        async function openVoiceAiModal() {
+            openModal('voice-ai-modal');
+            const urlsBox = document.getElementById('voice-urls-list');
+            const callsBox = document.getElementById('voice-recent-calls');
+            const apptsBox = document.getElementById('voice-upcoming-appts');
+            callsBox.textContent = 'Loading recent AI calls...';
+            apptsBox.textContent = 'Loading upcoming trials...';
+
+            try {
+                const res = await fetch(`${LEADS_AJAX}&act=voice_setup`);
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || 'Could not load Voice AI setup');
+
+                const s = data.settings || {};
+                document.getElementById('v-agent-id').value = s.elevenlabs_agent_id || '';
+                document.getElementById('v-tool-token').value = s.voice_tool_token || '';
+                document.getElementById('v-webhook-secret').value = '';
+                document.getElementById('v-api-key').value = '';
+                document.getElementById('voice-security-status').textContent =
+                    `HMAC Secret: ${s.webhook_secret_set ? 'Set' : 'Missing'} · API Key: ${s.api_key_configured ? 'Set' : 'Missing'}`;
+
+                const urlLabels = [
+                    ['Post-Call Webhook (Transcription & Audio)', data.urls.post_call],
+                    ['Tool: lead_context', data.urls.lead_context],
+                    ['Tool: lookup_product (Live SKU/Rent/Buy)', data.urls.lookup_product],
+                    ['Tool: check_slots (Blocks Mondays)', data.urls.check_slots],
+                    ['Tool: book_trial (Studio / Video)', data.urls.book_trial],
+                    ['Tool: send_whatsapp_link', data.urls.send_whatsapp_link],
+                ];
+                urlsBox.innerHTML = urlLabels.map(([lbl, u]) => `
+                    <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="text-[10.5px] font-semibold text-slate-700">${escHtml(lbl)}</div>
+                            <div class="text-[10.5px] font-mono text-slate-500 truncate" title="${escHtml(u)}">${escHtml(u)}</div>
+                        </div>
+                        <button type="button" onclick="copyText(${JSON.stringify(u)}, 'URL copied!')" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm shrink-0">Copy</button>
+                    </div>`).join('');
+
+                const calls = data.recent_calls || [];
+                callsBox.innerHTML = calls.length ? calls.map(c => `
+                    <div class="p-3 rounded-lg bg-white border border-slate-200">
+                        <div class="flex items-center justify-between gap-2 text-[11px]">
+                            <div class="flex items-center gap-2">
+                                <strong class="text-slate-900">${escHtml(c.lead_name || c.caller_phone || 'Caller')}</strong>
+                                <span class="shadcn-badge">${escHtml(c.status)}</span>
+                                <span class="text-slate-500">${formatCallDuration(c.duration_secs)}</span>
+                            </div>
+                            <span class="text-slate-400">${escHtml((c.created_at || '').slice(0, 16))}</span>
+                        </div>
+                        ${c.summary ? `<p class="text-slate-700 mt-1">${escHtml(c.summary)}</p>` : ''}
+                        ${c.has_audio ? `<audio controls preload="none" src="${escHtml(c.audio_url)}" class="w-full h-8 mt-2"></audio>` : ''}
+                    </div>`).join('') : '<p class="text-slate-400 italic">No AI voice calls logged yet. Connect the webhook URLs above inside ElevenLabs.</p>';
+
+                const appts = data.upcoming_appointments || [];
+                apptsBox.innerHTML = appts.length ? appts.map(a => `
+                    <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-[11.5px]">
+                        <div>
+                            <strong class="text-slate-900">${escHtml(a.customer_name)}</strong> (${escHtml(a.customer_phone)})
+                            · ${escHtml(a.appointment_type === 'video_call' ? 'Video Call' : 'Studio Trial')}
+                            on <strong>${escHtml(a.appointment_date)}</strong> at <strong>${escHtml(a.slot_time)}</strong>
+                            ${a.product_sku ? `<span class="text-slate-500"> · ${escHtml(a.product_sku)}</span>` : ''}
+                        </div>
+                        <span class="shadcn-badge">${escHtml(a.source)}</span>
+                    </div>`).join('') : '<p class="text-slate-400 italic">No upcoming AI-booked trials yet.</p>';
+            } catch (err) {
+                callsBox.textContent = 'Error: ' + err.message;
+            }
+        }
+
+        async function saveVoiceAiSettings(regenerateToken = false) {
+            const btn = document.getElementById('btn-save-voice');
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch(`${LEADS_AJAX}&act=save_voice_settings`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        elevenlabs_agent_id: document.getElementById('v-agent-id').value.trim(),
+                        elevenlabs_webhook_secret: document.getElementById('v-webhook-secret').value.trim(),
+                        elevenlabs_api_key: document.getElementById('v-api-key').value.trim(),
+                        regenerate_token: !!regenerateToken,
+                    }),
+                });
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || 'Save failed');
+                showToast(data.message || 'Voice AI settings saved');
+                openVoiceAiModal();
+            } catch (err) {
+                showToast('Error: ' + err.message);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function fetchMissingCallAudio(callId, btn) {
+            if (btn) { btn.disabled = true; btn.textContent = 'Fetching...'; }
+            try {
+                const res = await fetch(`${LEADS_AJAX}&act=fetch_call_audio`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ call_id: callId }),
+                });
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || 'Fetch failed');
+                showToast('Audio recording saved!');
+                if (activeLeadId) openLeadCopilot(activeLeadId);
+            } catch (err) {
+                showToast('Error: ' + err.message);
+                if (btn) { btn.disabled = false; btn.textContent = 'Fetch Audio from ElevenLabs'; }
             }
         }
     </script>
