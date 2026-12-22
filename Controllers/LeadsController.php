@@ -173,6 +173,25 @@ class LeadsController extends Controller
             INDEX idx_appt_date (appointment_date, slot_time),
             INDEX idx_appt_lead (lead_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        @mysqli_query($this->db, "CREATE TABLE IF NOT EXISTS lead_todos (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            lead_id INT NOT NULL DEFAULT 0,
+            call_id INT NOT NULL DEFAULT 0,
+            title VARCHAR(255) NOT NULL,
+            action_type VARCHAR(32) NOT NULL DEFAULT 'whatsapp',
+            priority VARCHAR(16) NOT NULL DEFAULT 'normal',
+            due_date VARCHAR(32) NOT NULL DEFAULT '',
+            suggested_sku_query VARCHAR(120) NOT NULL DEFAULT '',
+            whatsapp_draft TEXT NULL,
+            status VARCHAR(24) NOT NULL DEFAULT 'open',
+            created_by VARCHAR(60) NOT NULL DEFAULT 'Gemini AI',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX idx_todo_lead (lead_id),
+            INDEX idx_todo_status (status),
+            INDEX idx_todo_call (call_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     }
 
     private function getVoiceRecordingsDir(): string
@@ -827,12 +846,17 @@ class LeadsController extends Controller
             if ($ra = @mysqli_query($this->db, "SELECT * FROM lead_appointments WHERE lead_id = $id ORDER BY appointment_date DESC, id DESC LIMIT 15")) {
                 while ($row = mysqli_fetch_assoc($ra)) $appointments[] = $row;
             }
+            $todos = [];
+            if ($rt = @mysqli_query($this->db, "SELECT * FROM lead_todos WHERE lead_id = $id ORDER BY status = 'open' DESC, priority = 'high' DESC, id DESC LIMIT 20")) {
+                while ($row = mysqli_fetch_assoc($rt)) $todos[] = $row;
+            }
             $this->jsonOut([
                 'ok'           => true,
                 'lead'         => $lead,
                 'responses'    => $responses,
                 'calls'        => $calls,
                 'appointments' => $appointments,
+                'todos'        => $todos,
             ]);
         }
 

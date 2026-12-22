@@ -1151,6 +1151,7 @@
                         </div>
                     </div>
                     <div class="shadcn-card-body p-3 space-y-3 text-xs">
+                        <div id="drawer-todos-box" class="hidden space-y-1.5"></div>
                         <div id="drawer-appointments-box" class="hidden space-y-1.5"></div>
                         <div id="drawer-calls-box" class="text-slate-500">No AI voice calls recorded for this lead yet.</div>
                     </div>
@@ -1391,7 +1392,7 @@
                 const res = await fetch(`${LEADS_AJAX}&act=lead_detail&id=${leadId}`);
                 const data = await res.json();
                 if (!data.ok) throw new Error(data.error || 'Could not load lead');
-                renderDrawerLead(data.lead, data.responses || [], data.calls || [], data.appointments || []);
+                renderDrawerLead(data.lead, data.responses || [], data.calls || [], data.appointments || [], data.todos || []);
                 const skuQ = (data.lead.product_sku || '').trim();
                 document.getElementById('drawer-sku-search').value = skuQ;
                 if (skuQ) {
@@ -1431,7 +1432,10 @@
                                 <span class="font-medium text-slate-800 uppercase">${escHtml(c.direction || 'call')}</span>
                                 <span>· ${formatCallDuration(c.duration_secs)}</span>
                             </div>
-                            <span>${escHtml((c.created_at || '').slice(0, 16))}</span>
+                            <div class="flex items-center gap-1.5">
+                                <span>${escHtml((c.created_at || '').slice(0, 16))}</span>
+                                <button type="button" onclick="refineCallWithGemini(${c.id}, this)" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm h-6 px-2 text-[10px]">Refine w/ Gemini</button>
+                            </div>
                         </div>
                         ${c.summary ? `<p class="text-slate-800 mt-1.5 leading-snug">${escHtml(c.summary)}</p>` : ''}
                         ${c.failure_reason ? `<p class="text-slate-600 mt-1 italic">Reason: ${escHtml(c.failure_reason)}</p>` : ''}
@@ -1441,7 +1445,7 @@
             }).join('');
         }
 
-        function renderDrawerLead(lead, responses, calls = null, appointments = null) {
+        function renderDrawerLead(lead, responses, calls = null, appointments = null, todos = null) {
             activeLeadPhone = String(lead.phone || '');
             document.getElementById('drawer-lead-name').textContent = lead.name || ('Lead #' + lead.id);
             document.getElementById('drawer-lead-meta').textContent =
@@ -1478,6 +1482,33 @@
             document.getElementById('d-sku').value        = lead.product_sku || '';
             document.getElementById('d-notes').value      = lead.notes || '';
 
+            if (todos !== null) {
+                const tBox = document.getElementById('drawer-todos-box');
+                if (todos.length) {
+                    const normPhone = activeLeadPhone.replace(/\D+/g, '');
+                    const waDigits = normPhone.length === 10 ? ('91' + normPhone) : normPhone;
+                    tBox.classList.remove('hidden');
+                    tBox.innerHTML = `<div class="text-[10.5px] font-semibold uppercase text-slate-500 mb-1">AI Next Steps &amp; To-Dos</div>` + todos.map(td => {
+                        const isDone = td.status === 'done';
+                        const waHref = (waDigits && td.whatsapp_draft) ? `https://wa.me/${waDigits}?text=${encodeURIComponent(td.whatsapp_draft)}` : '';
+                        return `
+                            <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-start justify-between gap-2 text-[11px] ${isDone ? 'opacity-60' : ''}">
+                                <div class="min-w-0">
+                                    <div class="font-semibold text-slate-900 ${isDone ? 'line-through' : ''}">[${escHtml(td.action_type)}] ${escHtml(td.title)}</div>
+                                    ${td.due_date ? `<div class="text-[10px] text-slate-500 mt-0.5">Due: ${escHtml(td.due_date)} · ${escHtml(td.priority)}</div>` : ''}
+                                    <div class="flex flex-wrap gap-1.5 mt-1.5">
+                                        ${td.suggested_sku_query ? `<a href="index.php?controller=product&action=index&search=${encodeURIComponent(td.suggested_sku_query)}" target="_blank" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm h-6 px-2 text-[10px]">Find ${escHtml(td.suggested_sku_query)}</a>` : ''}
+                                        ${waHref ? `<a href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm h-6 px-2 text-[10px]"><i class="fa-brands fa-whatsapp"></i> WhatsApp Draft</a>` : ''}
+                                    </div>
+                                </div>
+                                <button type="button" onclick="toggleDrawerTodo(${td.id}, '${isDone ? 'open' : 'done'}')" class="shadcn-btn ${isDone ? 'shadcn-btn-outline' : 'shadcn-btn-primary'} shadcn-btn-sm h-6 px-2 text-[10px] shrink-0">${isDone ? 'Reopen' : 'Done'}</button>
+                            </div>`;
+                    }).join('');
+                } else {
+                    tBox.classList.add('hidden');
+                    tBox.innerHTML = '';
+                }
+            }
             if (appointments !== null) {
                 const apptBox = document.getElementById('drawer-appointments-box');
                 if (appointments.length) {
@@ -1900,6 +1931,38 @@
                 showToast('Error: ' + err.message);
             } finally {
                 if (btn) btn.disabled = false;
+            }
+        }
+
+        async function toggleDrawerTodo(todoId, status) {
+            try {
+                const res = await fetch('index.php?controller=voice_ai&action=ajax&act=update_todo', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id: todoId, status }),
+                });
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || 'Failed');
+                showToast(data.message);
+                if (activeLeadId) openLeadCopilot(activeLeadId);
+            } catch (err) { showToast('Error: ' + err.message); }
+        }
+
+        async function refineCallWithGemini(callId, btn) {
+            if (btn) { btn.disabled = true; btn.textContent = 'Analyzing...'; }
+            try {
+                const res = await fetch('index.php?controller=voice_ai&action=ajax&act=analyze_call', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ call_id: callId, force: true }),
+                });
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || 'Gemini failed');
+                showToast(`Created ${data.todos_created} To-Do(s) & refined lead!`);
+                if (activeLeadId) openLeadCopilot(activeLeadId);
+            } catch (err) {
+                showToast('Error: ' + err.message);
+                if (btn) { btn.disabled = false; btn.textContent = 'Refine w/ Gemini'; }
             }
         }
 

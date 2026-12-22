@@ -150,6 +150,9 @@
                         <a href="index.php?controller=voice_ai&tab=console" class="shadcn-tab <?php echo $tab === 'console' ? 'active' : ''; ?>">
                             <i class="fa-solid fa-microphone-lines"></i> Live Test Console
                         </a>
+                        <a href="index.php?controller=voice_ai&tab=todos" class="shadcn-tab <?php echo $tab === 'todos' ? 'active' : ''; ?>">
+                            <i class="fa-solid fa-list-check"></i> AI To-Dos (<?php echo (int)($stats['todos_open'] ?? 0); ?>)
+                        </a>
                         <a href="index.php?controller=voice_ai&tab=calls" class="shadcn-tab <?php echo $tab === 'calls' ? 'active' : ''; ?>">
                             <i class="fa-solid fa-wave-square"></i> Calls &amp; Recordings (<?php echo (int)($stats['calls_total'] ?? 0); ?>)
                         </a>
@@ -243,6 +246,71 @@
                         </div>
 
                     <!-- ====================================================== -->
+                    <!-- TAB 1B: GEMINI AI ACTION TO-DOS                        -->
+                    <!-- ====================================================== -->
+                    <?php elseif ($tab === 'todos'): ?>
+                        <div class="shadcn-card">
+                            <div class="shadcn-card-header py-3">
+                                <div>
+                                    <h2 class="text-sm font-semibold text-slate-900">Gemini Auto-Generated To-Dos &amp; Next Steps</h2>
+                                    <p class="text-[11px] text-slate-500">Created automatically from every AI call transcript — WhatsApp product options, quotes, video calls &amp; studio follow-ups.</p>
+                                </div>
+                                <button type="button" onclick="syncCallsFromElevenLabs(this)" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm">
+                                    <i class="fa-solid fa-sparkles"></i> Sync &amp; Generate To-Dos
+                                </button>
+                            </div>
+                            <div class="p-4 space-y-2.5 text-xs">
+                                <?php if (empty($todos)): ?>
+                                    <div class="text-center py-8 text-slate-500">No AI To-Dos yet. Click <strong>Sync &amp; Generate To-Dos</strong> or run <strong>Refine with Gemini</strong> on any call in Calls &amp; Recordings.</div>
+                                <?php else: ?>
+                                    <?php foreach ($todos as $td): ?>
+                                        <?php
+                                            $tdDigits = preg_replace('/\D+/', '', (string)($td['lead_phone'] ?? ''));
+                                            if (strlen($tdDigits) === 10) $tdDigits = '91' . $tdDigits;
+                                            $tdWa = ($tdDigits !== '' && !empty($td['whatsapp_draft']))
+                                                ? ('https://wa.me/' . $tdDigits . '?text=' . rawurlencode((string)$td['whatsapp_draft']))
+                                                : '';
+                                            $isDone = ($td['status'] ?? 'open') === 'done';
+                                        ?>
+                                        <div class="p-3.5 rounded-lg border border-slate-200 bg-white flex flex-col lg:flex-row lg:items-center justify-between gap-3 <?php echo $isDone ? 'opacity-60' : ''; ?>">
+                                            <div class="min-w-0 space-y-1">
+                                                <div class="flex flex-wrap items-center gap-1.5">
+                                                    <span class="shadcn-badge uppercase"><?php echo htmlspecialchars((string)$td['action_type']); ?></span>
+                                                    <span class="shadcn-badge"><?php echo htmlspecialchars((string)$td['priority']); ?> priority</span>
+                                                    <?php if (!empty($td['due_date'])): ?><span class="text-[11px] text-slate-500">Due: <?php echo htmlspecialchars((string)$td['due_date']); ?></span><?php endif; ?>
+                                                    <?php if ($isDone): ?><span class="shadcn-badge">Done</span><?php endif; ?>
+                                                </div>
+                                                <div class="font-semibold text-slate-900 <?php echo $isDone ? 'line-through' : ''; ?>"><?php echo htmlspecialchars((string)$td['title']); ?></div>
+                                                <div class="text-[11px] text-slate-500">
+                                                    Lead: <strong class="text-slate-700"><?php echo htmlspecialchars((string)($td['lead_name'] ?: 'Unlinked Caller')); ?></strong>
+                                                    <?php if (!empty($td['lead_phone'])): ?> · <?php echo htmlspecialchars((string)$td['lead_phone']); ?><?php endif; ?>
+                                                    <?php if (!empty($td['lead_location'])): ?> · <?php echo htmlspecialchars((string)$td['lead_location']); ?><?php endif; ?>
+                                                    <?php if (!empty($td['lead_event_date'])): ?> · Event: <?php echo htmlspecialchars((string)$td['lead_event_date']); ?><?php endif; ?>
+                                                </div>
+                                                <?php if (!empty($td['whatsapp_draft'])): ?>
+                                                    <div class="mt-1.5 p-2 rounded bg-slate-50 border border-slate-200 text-[11px] text-slate-700"><?php echo htmlspecialchars((string)$td['whatsapp_draft']); ?></div>
+                                                <?php endif; ?>
+                                            </div>
+                                            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                                                <?php if (!empty($td['suggested_sku_query'])): ?>
+                                                    <a href="index.php?controller=product&action=index&search=<?php echo rawurlencode((string)$td['suggested_sku_query']); ?>" target="_blank" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm"><i class="fa-solid fa-magnifying-glass"></i> Find "<?php echo htmlspecialchars((string)$td['suggested_sku_query']); ?>"</a>
+                                                <?php endif; ?>
+                                                <?php if ($tdWa !== ''): ?>
+                                                    <a href="<?php echo htmlspecialchars($tdWa); ?>" target="_blank" rel="noopener noreferrer" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm"><i class="fa-brands fa-whatsapp"></i> Send WhatsApp</a>
+                                                <?php endif; ?>
+                                                <?php if (!$isDone): ?>
+                                                    <button type="button" onclick="updateTodoStatus(<?php echo (int)$td['id']; ?>, 'done', this)" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm"><i class="fa-solid fa-check"></i> Mark Done</button>
+                                                <?php else: ?>
+                                                    <button type="button" onclick="updateTodoStatus(<?php echo (int)$td['id']; ?>, 'open', this)" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Reopen</button>
+                                                <?php endif; ?>
+                                            </div>
+                                        </div>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+
+                    <!-- ====================================================== -->
                     <!-- TAB 2: CALL RECORDINGS & TRANSCRIPTS                   -->
                     <!-- ====================================================== -->
                     <?php elseif ($tab === 'calls'): ?>
@@ -317,11 +385,12 @@
                                                         <?php endif; ?>
                                                     </td>
                                                     <td class="text-right">
-                                                        <?php if ((int)$c['lead_id'] > 0): ?>
-                                                            <a href="index.php?controller=leads&q=<?php echo rawurlencode((string)($c['caller_phone'] ?: $c['lead_name'])); ?>" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Open Lead</a>
-                                                        <?php else: ?>
-                                                            <span class="text-[11px] text-slate-400">Test Session</span>
-                                                        <?php endif; ?>
+                                                        <div class="flex flex-col items-end gap-1.5">
+                                                            <button type="button" onclick="analyzeCallWithGemini(<?php echo (int)$c['id']; ?>, this)" class="shadcn-btn shadcn-btn-primary shadcn-btn-sm"><i class="fa-solid fa-sparkles"></i> AI To-Dos</button>
+                                                            <?php if ((int)$c['lead_id'] > 0): ?>
+                                                                <a href="index.php?controller=leads&q=<?php echo rawurlencode((string)($c['caller_phone'] ?: $c['lead_name'])); ?>" class="shadcn-btn shadcn-btn-outline shadcn-btn-sm">Open Lead</a>
+                                                            <?php endif; ?>
+                                                        </div>
                                                     </td>
                                                 </tr>
                                             <?php endforeach; ?>
@@ -872,14 +941,52 @@
                 const res = await fetch(`${VAI_AJAX}&act=sync_conversations`, { method: 'POST' });
                 const data = await res.json();
                 if (!data.ok) throw new Error(data.error || 'Sync failed');
-                showToast(`Synced ${data.synced} call(s), saved ${data.audio_saved} MP3 recording(s)`);
-                if (new URLSearchParams(window.location.search).get('tab') === 'calls') {
+                showToast(`Synced ${data.synced} call(s), ${data.audio_saved} MP3(s), created ${data.todos_created || 0} AI To-Do(s)`);
+                const curTab = new URLSearchParams(window.location.search).get('tab');
+                if (curTab === 'calls' || curTab === 'todos') {
                     setTimeout(() => window.location.reload(), 700);
                 }
             } catch (err) {
                 showToast('Sync Error: ' + err.message);
             } finally {
                 if (btn) { btn.disabled = false; btn.innerHTML = orig; }
+            }
+        }
+
+        async function analyzeCallWithGemini(callId, btn) {
+            const orig = btn ? btn.innerHTML : '';
+            if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Analyzing...'; }
+            try {
+                const res = await fetch(`${VAI_AJAX}&act=analyze_call`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ call_id: callId, force: true }),
+                });
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || 'Gemini analysis failed');
+                showToast(`Created ${data.todos_created} AI To-Do(s)${data.booked_appt ? ' & booked ' + data.booked_appt : ''}!`);
+                setTimeout(() => window.location.href = 'index.php?controller=voice_ai&tab=todos', 700);
+            } catch (err) {
+                showToast('Error: ' + err.message);
+                if (btn) { btn.disabled = false; btn.innerHTML = orig; }
+            }
+        }
+
+        async function updateTodoStatus(id, status, btn) {
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch(`${VAI_AJAX}&act=update_todo`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id, status }),
+                });
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || 'Update failed');
+                showToast(data.message);
+                setTimeout(() => window.location.reload(), 450);
+            } catch (err) {
+                showToast('Error: ' + err.message);
+                if (btn) btn.disabled = false;
             }
         }
 

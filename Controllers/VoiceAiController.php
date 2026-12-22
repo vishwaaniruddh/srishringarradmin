@@ -4,6 +4,7 @@ namespace Controllers;
 use Core\Controller;
 use Core\Database;
 use Services\ElevenLabsService;
+use Services\VoiceFollowupAiService;
 
 /**
  * Native ElevenLabs Voice AI Studio inside new_admin.
@@ -71,6 +72,25 @@ class VoiceAiController extends Controller
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             INDEX idx_appt_date (appointment_date, slot_time),
             INDEX idx_appt_lead (lead_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        @mysqli_query($this->db, "CREATE TABLE IF NOT EXISTS lead_todos (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            lead_id INT NOT NULL DEFAULT 0,
+            call_id INT NOT NULL DEFAULT 0,
+            title VARCHAR(255) NOT NULL,
+            action_type VARCHAR(32) NOT NULL DEFAULT 'whatsapp',
+            priority VARCHAR(16) NOT NULL DEFAULT 'normal',
+            due_date VARCHAR(32) NOT NULL DEFAULT '',
+            suggested_sku_query VARCHAR(120) NOT NULL DEFAULT '',
+            whatsapp_draft TEXT NULL,
+            status VARCHAR(24) NOT NULL DEFAULT 'open',
+            created_by VARCHAR(60) NOT NULL DEFAULT 'Gemini AI',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX idx_todo_lead (lead_id),
+            INDEX idx_todo_status (status),
+            INDEX idx_todo_call (call_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     }
 
@@ -170,7 +190,8 @@ class VoiceAiController extends Controller
                             $summary = trim((string)($d['analysis']['transcript_summary'] ?? ''));
                         }
                         $dur = $dur ?: (int)round((float)($d['metadata']['call_duration_secs'] ?? 0));
-                        $callerPhone = trim((string)($d['metadata']['phone_call']['external_number'] ?? $d['conversation_initiation_client_data']['dynamic_variables']['customer_phone'] ?? ''));
+                        $rawPhone = trim((string)($d['metadata']['phone_call']['external_number'] ?? $d['conversation_initiation_client_data']['dynamic_variables']['customer_phone'] ?? ''));
+                        $callerPhone = ($rawPhone !== '' && stripos($rawPhone, 'user_') !== 0 && !preg_match('/[a-zA-Z]{2,}/', $rawPhone)) ? $rawPhone : '';
                         $dirRaw = strtolower((string)($d['metadata']['phone_call']['direction'] ?? ''));
                         if (in_array($dirRaw, ['inbound', 'outbound'], true)) $direction = $dirRaw;
                         $leadId = (int)($d['conversation_initiation_client_data']['dynamic_variables']['lead_id'] ?? 0);
@@ -219,13 +240,53 @@ class VoiceAiController extends Controller
                 }
             }
 
+            // Auto-analyze up to 3 completed synced calls that don't have AI To-Dos yet
+            $todosCreated = 0;
+            $aiSvc = new VoiceFollowupAiService($this->db);
+            $pendingCalls = [];
+            if ($pr = @mysqli_query($this->db, "SELECT c.id FROM lead_calls c WHERE c.status = 'completed' AND (TRIM(IFNULL(c.transcript_text,'')) != '' OR TRIM(IFNULL(c.summary,'')) != '') AND NOT EXISTS (SELECT 1 FROM lead_todos t WHERE t.call_id = c.id) ORDER BY c.id DESC LIMIT 3")) {
+                while ($prow = mysqli_fetch_assoc($pr)) $pendingCalls[] = (int)$prow['id'];
+            }
+            foreach ($pendingCalls as $pcid) {
+                $ar = $aiSvc->analyzeCall($pcid, false);
+                if (!empty($ar['ok'])) $todosCreated += (int)($ar['todos_created'] ?? 0);
+            }
+
             $this->jsonOut([
-                'ok'          => true,
-                'found'       => count($convs),
-                'synced'      => $synced,
-                'audio_saved' => $audioSaved,
-                'errors'      => array_slice($errors, 0, 5),
+                'ok'            => true,
+                'found'         => count($convs),
+                'synced'        => $synced,
+                'audio_saved'   => $audioSaved,
+                'todos_created' => $todosCreated,
+                'errors'        => array_slice($errors, 0, 5),
             ]);
+        }
+
+        // 2b. On-demand Gemini transcript refinement -> auto-update lead, book trial & create To-Dos
+        if ($act === 'analyze_call') {
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+            $callId = (int)($body['call_id'] ?? $_GET['call_id'] ?? 0);
+            $force = !empty($body['force']);
+            $aiSvc = new VoiceFollowupAiService($this->db);
+            $res = $aiSvc->analyzeCall($callId, $force);
+            $this->jsonOut($res, !empty($res['ok']) ? 200 : 400);
+        }
+
+        // 2c. Update AI To-Do status (open | done | dismissed)
+        if ($act === 'update_todo') {
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+            $id = (int)($body['id'] ?? 0);
+            $st = trim((string)($body['status'] ?? ''));
+            if ($id <= 0 || !in_array($st, ['open', 'done', 'dismissed'], true)) {
+                $this->jsonOut(['ok' => false, 'error' => 'Invalid todo ID or status'], 422);
+            }
+            $stmt = @mysqli_prepare($this->db, "UPDATE lead_todos SET status = ? WHERE id = ? LIMIT 1");
+            if ($stmt) {
+                mysqli_stmt_bind_param($stmt, 'si', $st, $id);
+                @mysqli_stmt_execute($stmt);
+                mysqli_stmt_close($stmt);
+            }
+            $this->jsonOut(['ok' => true, 'message' => $st === 'done' ? 'To-Do marked done!' : 'To-Do updated.']);
         }
 
         // 3. Fetch Tara's live configuration from ElevenLabs
@@ -444,7 +505,7 @@ class VoiceAiController extends Controller
     public function index(): void
     {
         $tab = trim((string)($_GET['tab'] ?? 'console'));
-        if (!in_array($tab, ['console', 'calls', 'trials', 'script', 'settings'], true)) {
+        if (!in_array($tab, ['console', 'todos', 'calls', 'trials', 'script', 'settings'], true)) {
             $tab = 'console';
         }
 
@@ -460,8 +521,10 @@ class VoiceAiController extends Controller
             'appts_upcoming'   => 0,
             'appts_completed'  => 0,
             'leads_total'      => 0,
+            'todos_open'       => 0,
         ];
         $calls = [];
+        $todos = [];
         $appointments = [];
         $recentLeads = [];
 
@@ -476,6 +539,10 @@ class VoiceAiController extends Controller
                 $row = mysqli_fetch_assoc($r) ?: [];
                 $stats['appts_upcoming'] = (int)($row['up_c'] ?? 0);
                 $stats['appts_completed'] = (int)($row['done_c'] ?? 0);
+            }
+            $stats['todos_open'] = (int)(mysqli_fetch_row(@mysqli_query($this->db, "SELECT COUNT(*) FROM lead_todos WHERE status = 'open'"))[0] ?? 0);
+            if ($rt = @mysqli_query($this->db, "SELECT t.*, IFNULL(l.name, '') lead_name, IFNULL(l.phone, '') lead_phone, IFNULL(l.location, '') lead_location, IFNULL(l.event_date, '') lead_event_date FROM lead_todos t LEFT JOIN leads l ON l.id = t.lead_id ORDER BY t.status = 'open' DESC, t.priority = 'high' DESC, t.due_date ASC, t.id DESC LIMIT 100")) {
+                while ($row = mysqli_fetch_assoc($rt)) $todos[] = $row;
             }
             $stats['leads_total'] = (int)(mysqli_fetch_row(@mysqli_query($this->db, "SELECT COUNT(*) FROM leads"))[0] ?? 0);
 
