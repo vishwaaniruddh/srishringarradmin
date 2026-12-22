@@ -57,7 +57,9 @@ $controllerMap = [
     'collections' => 'Collections',
     'pdf_maker' => 'PdfMaker',
     'pdfmaker' => 'PdfMaker',
-    'system' => 'System'
+    'system' => 'System',
+    'leads' => 'Leads',
+    'lead' => 'Leads'
 ];
 $rawController = strtolower(trim($_GET['controller'] ?? 'dashboard'));
 $controllerName = $controllerMap[$rawController] ?? (isset($_GET['controller']) ? ucfirst($_GET['controller']) : 'Dashboard');

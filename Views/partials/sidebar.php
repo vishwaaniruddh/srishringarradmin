@@ -602,6 +602,13 @@ $admin_initials = strtoupper(substr($admin_name, 0, 2));
                 </a>
             </li>
 
+            <li class="menu-item <?php echo in_array($currentController, ['leads', 'lead']) ? 'active' : ''; ?>">
+                <a href="index.php?controller=leads">
+                    <i class="fa-solid fa-user-check item-icon"></i>
+                    <span class="item-text">Leads &amp; Enquiries</span>
+                </a>
+            </li>
+
             <li class="menu-item <?php echo $isCheckoutVisitors ? 'active' : ''; ?>">
                 <a href="index.php?controller=analytics&action=checkoutVisitors">
                     <i class="fa-solid fa-cart-shopping item-icon"></i>
