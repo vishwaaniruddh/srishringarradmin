@@ -675,6 +675,13 @@
                                                                     <button type="button" onclick="copyText('<?php echo htmlspecialchars((string)$ld['phone'], ENT_QUOTES); ?>', 'Phone copied')" class="text-slate-400 hover:text-slate-800" title="Copy phone"><i class="fa-regular fa-copy text-[10px]"></i></button>
                                                                 </div>
                                                             <?php endif; ?>
+                                                            <?php if (!empty($ld['wa_number']) && trim((string)$ld['wa_number']) !== trim((string)$ld['phone'])): ?>
+                                                                <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-600">
+                                                                    <i class="fa-brands fa-whatsapp text-[10px] text-slate-400"></i>
+                                                                    <span><?php echo htmlspecialchars((string)$ld['wa_number']); ?></span>
+                                                                    <button type="button" onclick="copyText('<?php echo htmlspecialchars((string)$ld['wa_number'], ENT_QUOTES); ?>', 'Secondary number copied')" class="text-slate-400 hover:text-slate-800" title="Copy secondary number"><i class="fa-regular fa-copy text-[10px]"></i></button>
+                                                                </div>
+                                                            <?php endif; ?>
                                                             <div class="mt-0.5 text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2">
                                                                 <?php if (!empty($ld['location'])): ?>
                                                                     <span><i class="fa-solid fa-location-dot text-[10px] text-slate-400 mr-0.5"></i><?php echo htmlspecialchars((string)$ld['location']); ?></span>
@@ -1046,6 +1053,30 @@
                     </div>
                     <div class="shadcn-card-body p-4 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                         <div>
+                            <label class="shadcn-label text-[11px]">Customer Name</label>
+                            <input type="text" id="d-name" placeholder="Full Name" class="shadcn-input h-8 py-1 text-xs">
+                        </div>
+                        <div>
+                            <label class="shadcn-label text-[11px]">Primary Phone</label>
+                            <input type="text" id="d-phone" placeholder="10-digit mobile" class="shadcn-input h-8 py-1 text-xs">
+                        </div>
+                        <div>
+                            <label class="shadcn-label text-[11px]">Secondary / WhatsApp No.</label>
+                            <input type="text" id="d-wa-number" placeholder="Alternate / WhatsApp #" class="shadcn-input h-8 py-1 text-xs">
+                        </div>
+                        <div class="col-span-2 sm:col-span-2">
+                            <label class="shadcn-label text-[11px]">Email Address</label>
+                            <input type="email" id="d-email" placeholder="customer@example.com" class="shadcn-input h-8 py-1 text-xs">
+                        </div>
+                        <div>
+                            <label class="shadcn-label text-[11px]">Source</label>
+                            <select id="d-source" class="shadcn-select h-8 py-0 text-xs">
+                                <?php foreach ($sources as $sk => $sv): ?>
+                                    <option value="<?php echo htmlspecialchars($sk); ?>"><?php echo htmlspecialchars($sv); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div>
                             <label class="shadcn-label text-[11px]">Stage</label>
                             <select id="d-status" class="shadcn-select h-8 py-0 text-xs">
                                 <?php foreach ($statuses as $sk => $sv): ?>
@@ -1082,6 +1113,14 @@
                             <input type="text" id="d-sku" placeholder="FM48013/3" class="shadcn-input h-8 py-1 text-xs">
                         </div>
                         <div class="col-span-2">
+                            <label class="shadcn-label text-[11px]">Occasion / Subject</label>
+                            <input type="text" id="d-subject" placeholder="Bridal Lehenga / Sangeet / Reception" class="shadcn-input h-8 py-1 text-xs">
+                        </div>
+                        <div class="col-span-2 sm:col-span-3">
+                            <label class="shadcn-label text-[11px]">Requirement / Enquiry Message</label>
+                            <textarea id="d-message" rows="2" placeholder="Customer requirement details..." class="shadcn-textarea text-xs"></textarea>
+                        </div>
+                        <div class="col-span-2 sm:col-span-3">
                             <label class="shadcn-label text-[11px]">Internal Studio Note</label>
                             <input type="text" id="d-notes" placeholder="Sizing, alteration request, discount approval..." class="shadcn-input h-8 py-1 text-xs">
                         </div>
@@ -1460,19 +1499,27 @@
                 aiBadge.classList.add('hidden');
             }
 
-            const digits = activeLeadPhone.replace(/\D+/g, '');
+            const waDigitsRaw = String(lead.wa_number || lead.phone || '').replace(/\D+/g, '');
             const waBtn = document.getElementById('drawer-wa-direct');
-            if (digits) {
-                const norm = digits.length === 10 ? ('91' + digits) : digits;
+            if (waDigitsRaw) {
+                const norm = waDigitsRaw.length === 10 ? ('91' + waDigitsRaw) : waDigitsRaw;
                 waBtn.href = `https://wa.me/${norm}`;
                 waBtn.classList.remove('hidden');
             } else {
                 waBtn.classList.add('hidden');
             }
 
+            document.getElementById('drawer-lead-meta').textContent =
+                `${lead.phone || 'No Phone'}` + (lead.wa_number && lead.wa_number !== lead.phone ? ` / WA: ${lead.wa_number}` : '') + ` · ${lead.email || 'No Email'} · Created ${(lead.created_at || '').slice(0, 10)}`;
+
             document.getElementById('drawer-lead-msg').textContent =
                 (lead.subject ? `[${lead.subject}] ` : '') + (lead.message || 'No enquiry text recorded.');
 
+            document.getElementById('d-name').value       = lead.name || '';
+            document.getElementById('d-phone').value      = lead.phone || '';
+            document.getElementById('d-wa-number').value  = lead.wa_number || '';
+            document.getElementById('d-email').value      = lead.email || '';
+            document.getElementById('d-source').value     = lead.source || 'manual';
             document.getElementById('d-status').value     = lead.status || 'new';
             document.getElementById('d-priority').value   = lead.priority || 'normal';
             document.getElementById('d-caller').value     = lead.assigned_to || '';
@@ -1480,6 +1527,8 @@
             document.getElementById('d-event-date').value = lead.event_date || '';
             document.getElementById('d-budget').value     = lead.budget || '';
             document.getElementById('d-sku').value        = lead.product_sku || '';
+            document.getElementById('d-subject').value    = lead.subject || '';
+            document.getElementById('d-message').value    = lead.message || '';
             document.getElementById('d-notes').value      = lead.notes || '';
 
             if (todos !== null) {
@@ -1550,16 +1599,37 @@
             if (!activeLeadId) return;
             const btn = document.getElementById('btn-drawer-save-profile');
             const updated = await quickUpdateLead(activeLeadId, {
+                name: document.getElementById('d-name').value.trim(),
+                phone: document.getElementById('d-phone').value.trim(),
+                wa_number: document.getElementById('d-wa-number').value.trim(),
+                email: document.getElementById('d-email').value.trim(),
+                source: document.getElementById('d-source').value,
                 status: document.getElementById('d-status').value,
                 priority: document.getElementById('d-priority').value,
-                assigned_to: document.getElementById('d-caller').value,
-                location: document.getElementById('d-location').value,
-                event_date: document.getElementById('d-event-date').value,
-                budget: document.getElementById('d-budget').value,
-                product_sku: document.getElementById('d-sku').value,
-                notes: document.getElementById('d-notes').value,
+                assigned_to: document.getElementById('d-caller').value.trim(),
+                location: document.getElementById('d-location').value.trim(),
+                event_date: document.getElementById('d-event-date').value.trim(),
+                budget: document.getElementById('d-budget').value.trim(),
+                product_sku: document.getElementById('d-sku').value.trim(),
+                subject: document.getElementById('d-subject').value.trim(),
+                message: document.getElementById('d-message').value.trim(),
+                notes: document.getElementById('d-notes').value.trim(),
             }, btn);
-            if (updated) showToast('Lead profile saved');
+            if (updated) {
+                activeLeadPhone = String(updated.wa_number || updated.phone || '');
+                document.getElementById('drawer-lead-name').textContent = updated.name || ('Lead #' + updated.id);
+                document.getElementById('drawer-lead-meta').textContent =
+                    `${updated.phone || 'No Phone'}` + (updated.wa_number && updated.wa_number !== updated.phone ? ` / WA: ${updated.wa_number}` : '') + ` · ${updated.email || 'No Email'} · Created ${(updated.created_at || '').slice(0, 10)}`;
+                document.getElementById('drawer-source-pill').textContent = updated.source || 'lead';
+                document.getElementById('drawer-lead-msg').textContent = (updated.subject ? `[${updated.subject}] ` : '') + (updated.message || 'No enquiry text recorded.');
+                const waDigitsRaw = String(updated.wa_number || updated.phone || '').replace(/\D+/g, '');
+                const waBtn = document.getElementById('drawer-wa-direct');
+                if (waDigitsRaw) {
+                    waBtn.href = `https://wa.me/${waDigitsRaw.length === 10 ? ('91' + waDigitsRaw) : waDigitsRaw}`;
+                    waBtn.classList.remove('hidden');
+                }
+                showToast('Lead profile & contact numbers saved!');
+            }
         }
 
         async function lookupLeadSku(q) {

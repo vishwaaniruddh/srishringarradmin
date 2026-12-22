@@ -1065,7 +1065,7 @@ class LeadsController extends Controller
                 'name' => 150, 'phone' => 40, 'wa_number' => 40, 'email' => 150,
                 'location' => 120, 'assigned_to' => 80, 'event_date' => 48,
                 'budget' => 64, 'product_sku' => 64, 'subject' => 180,
-                'next_followup_at' => 48, 'notes' => 2000,
+                'message' => 4000, 'next_followup_at' => 48, 'notes' => 2000,
             ];
             foreach ($editableCols as $col => $maxLen) {
                 if (array_key_exists($col, $raw)) {
