@@ -47,7 +47,7 @@ class SystemController extends Controller {
                 }
             } elseif ($act === 'warm_sitemap') {
                 $seoModel = new SeoAgentModel();
-                $xml = $seoModel->buildSitemapXml('https://srishringarr.com', 2500);
+                $xml = $seoModel->buildSitemapXml('https://srishringarr.com', 10000);
                 $rootPath = realpath(__DIR__ . '/../../') ?: dirname(__DIR__, 2);
                 @file_put_contents($rootPath . DIRECTORY_SEPARATOR . 'sitemap.xml', $xml);
                 $flash = 'Warmed sitemap.xml (' . number_format(strlen($xml)) . ' bytes).';

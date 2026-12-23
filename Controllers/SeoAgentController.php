@@ -904,7 +904,7 @@ class SeoAgentController extends Controller
 
     public function downloadSitemap(): void
     {
-        $xml = $this->model->buildSitemapXml('https://srishringarr.com', 2500);
+        $xml = $this->model->buildSitemapXml('https://srishringarr.com', 10000);
         header('Content-Type: application/xml; charset=utf-8');
         header('Content-Disposition: attachment; filename="sitemap.xml"');
         echo $xml;

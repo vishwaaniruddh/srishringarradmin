@@ -280,7 +280,7 @@ class SeoAutopilotService
         $sitemapPath = $rootDir . DIRECTORY_SEPARATOR . 'sitemap.xml';
         $robotsPath = $rootDir . DIRECTORY_SEPARATOR . 'robots.txt';
 
-        $xml = $this->model->buildSitemapXml('https://srishringarr.com', 2500);
+        $xml = $this->model->buildSitemapXml('https://srishringarr.com', 10000);
         if ($dryRun) {
             return ['dry_run' => true, 'bytes' => strlen($xml), 'path' => $sitemapPath, 'summary' => 'Dry run sitemap (' . strlen($xml) . ' bytes)'];
         }

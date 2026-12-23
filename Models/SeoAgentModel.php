@@ -1370,20 +1370,36 @@ class SeoAgentModel
         return $calendar[$idx];
     }
 
-    public function buildSitemapXml(string $baseUrl = 'https://srishringarr.com', int $maxProducts = 2500): string
+    public function buildSitemapXml(string $baseUrl = 'https://srishringarr.com', int $maxProducts = 10000): string
     {
         $baseUrl = rtrim($baseUrl, '/');
         $today = date('Y-m-d');
+        $normImg = static function (?string $raw) use ($baseUrl): string {
+            $raw = trim((string)$raw);
+            if ($raw === '' || stripos($raw, 'default.jpg') !== false) {
+                return '';
+            }
+            if (preg_match('#^https?://#i', $raw)) {
+                return str_replace(' ', '%20', $raw);
+            }
+            $clean = ltrim(str_replace(['../../yn/uploads', '../yn/uploads', '/yn/uploads', 'yn/uploads/'], ['', '', '', ''], $raw), '/');
+            if (str_starts_with($clean, 'yn/')) $clean = substr($clean, 3);
+            if (str_starts_with($clean, 'uploads/')) {
+                return str_replace(' ', '%20', $baseUrl . '/yn/' . $clean);
+            }
+            return str_replace(' ', '%20', $baseUrl . '/yn/uploads/' . $clean);
+        };
+
         $urls = [
-            ['loc' => $baseUrl . '/', 'lastmod' => $today, 'priority' => '1.0', 'changefreq' => 'daily'],
+            ['loc' => $baseUrl . '/', 'lastmod' => $today, 'priority' => '1.0', 'changefreq' => 'daily', 'images' => [['loc' => $baseUrl . '/banners/rental-collection.jpg', 'title' => 'Sri Shringarr Bridal Lehenga & Jewellery Rental Studio']]],
             ['loc' => $baseUrl . '/shop', 'lastmod' => $today, 'priority' => '0.9', 'changefreq' => 'daily'],
             ['loc' => $baseUrl . '/blogs', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'daily'],
-            ['loc' => $baseUrl . '/bridal', 'lastmod' => $today, 'priority' => '0.9', 'changefreq' => 'weekly'],
-            ['loc' => $baseUrl . '/bridal/evening-gowns', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/bridal', 'lastmod' => $today, 'priority' => '0.9', 'changefreq' => 'weekly', 'images' => [['loc' => $baseUrl . '/banners/bridal-lehenga.jpg', 'title' => 'Bridal Wear on Rent & Buy in Mumbai']]],
+            ['loc' => $baseUrl . '/bridal/evening-gowns', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly', 'images' => [['loc' => $baseUrl . '/banners/evening-gown.jpg', 'title' => 'Designer Evening & Reception Gowns on Rent']]],
             ['loc' => $baseUrl . '/bridal/indo-western-outfits', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
-            ['loc' => $baseUrl . '/bridal/lehenga-choli', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/bridal/lehenga-choli', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly', 'images' => [['loc' => $baseUrl . '/banners/bridal-lehenga.jpg', 'title' => 'Bridal Lehenga Choli on Rent & Buy']]],
             ['loc' => $baseUrl . '/bridal/trail-gowns', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
-            ['loc' => $baseUrl . '/jewellery', 'lastmod' => $today, 'priority' => '0.9', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery', 'lastmod' => $today, 'priority' => '0.9', 'changefreq' => 'weekly', 'images' => [['loc' => $baseUrl . '/banners/necklace-sets.jpg', 'title' => 'Bridal Jewellery on Rent & Buy Mumbai']]],
             ['loc' => $baseUrl . '/jewellery/baju-bandh', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
             ['loc' => $baseUrl . '/jewellery/bangles', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
             ['loc' => $baseUrl . '/jewellery/borlas', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
@@ -1402,10 +1418,10 @@ class SeoAgentModel
             ['loc' => $baseUrl . '/jewellery/tikka', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
             ['loc' => $baseUrl . '/jewellery/kamar-patta', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
             ['loc' => $baseUrl . '/jewellery/necklace-sets', 'lastmod' => $today, 'priority' => '0.8', 'changefreq' => 'weekly'],
-            ['loc' => $baseUrl . '/jewellery/necklace-sets/american-diamond', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/necklace-sets/american-diamond', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly', 'images' => [['loc' => $baseUrl . '/banners/american-diamond.jpg', 'title' => 'American Diamond Necklace Sets']]],
             ['loc' => $baseUrl . '/jewellery/necklace-sets/antique', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
             ['loc' => $baseUrl . '/jewellery/necklace-sets/imitation', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
-            ['loc' => $baseUrl . '/jewellery/necklace-sets/kundan', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
+            ['loc' => $baseUrl . '/jewellery/necklace-sets/kundan', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly', 'images' => [['loc' => $baseUrl . '/banners/kundan-jewellery.jpg', 'title' => 'Kundan Bridal Necklace Sets']]],
             ['loc' => $baseUrl . '/jewellery/necklace-sets/long-set', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
             ['loc' => $baseUrl . '/jewellery/necklace-sets/mala', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
             ['loc' => $baseUrl . '/jewellery/necklace-sets/marathi-set', 'lastmod' => $today, 'priority' => '0.7', 'changefreq' => 'weekly'],
@@ -1426,6 +1442,7 @@ class SeoAgentModel
         ];
 
         if ($this->db) {
+            @mysqli_set_charset($this->db, 'utf8mb4');
             $slugify = function ($name, $id) {
                 $s = strtolower((string)$name);
                 $s = preg_replace('/[^\w\s-]/', '', $s);
@@ -1434,57 +1451,109 @@ class SeoAgentModel
                 return $s !== '' ? "{$s}-{$id}" : (string)$id;
             };
 
-            $r1 = @mysqli_query($this->db, "SELECT product_id, product_name FROM product WHERE TRIM(IFNULL(product_name,'')) <> '' ORDER BY product_id DESC LIMIT {$maxProducts}");
+            // Preload gallery images in one batched query (up to 4 images per product)
+            $jImgs = [];
+            $gImgs = [];
+            $ir = @mysqli_query($this->db, "SELECT product_id, gproduct_id, img_name FROM product_images_new WHERE TRIM(IFNULL(img_name,'')) <> '' AND img_name NOT LIKE '%default.jpg%' ORDER BY rank ASC, id ASC");
+            if ($ir) {
+                while ($imRow = mysqli_fetch_assoc($ir)) {
+                    $u = $normImg((string)$imRow['img_name']);
+                    if ($u === '') continue;
+                    $pid = (int)$imRow['product_id'];
+                    $gid = (int)$imRow['gproduct_id'];
+                    if ($pid > 0 && count($jImgs[$pid] ?? []) < 4 && !in_array($u, $jImgs[$pid] ?? [], true)) {
+                        $jImgs[$pid][] = $u;
+                    }
+                    if ($gid > 0 && count($gImgs[$gid] ?? []) < 4 && !in_array($u, $gImgs[$gid] ?? [], true)) {
+                        $gImgs[$gid][] = $u;
+                    }
+                }
+            }
+
+            $r1 = @mysqli_query($this->db, "SELECT product_id, product_name, product_image, date_added FROM product WHERE TRIM(IFNULL(product_name,'')) <> '' ORDER BY product_id DESC LIMIT {$maxProducts}");
             if ($r1) {
                 while ($row = mysqli_fetch_assoc($r1)) {
-                    $slug = $slugify($row['product_name'], $row['product_id']);
-                    if ($slug === (string)$row['product_id']) continue;
+                    $id = (int)$row['product_id'];
+                    $name = trim((string)$row['product_name']);
+                    $slug = $slugify($name, $id);
+                    if ($slug === (string)$id) continue;
+                    $imgs = $jImgs[$id] ?? [];
+                    $mainU = $normImg((string)($row['product_image'] ?? ''));
+                    if ($mainU !== '' && !in_array($mainU, $imgs, true)) {
+                        array_unshift($imgs, $mainU);
+                    }
+                    $imgObjs = array_map(static fn($iu) => ['loc' => $iu, 'title' => $name], array_slice(array_values(array_unique($imgs)), 0, 4));
+                    $lm = !empty($row['date_added']) && strtotime((string)$row['date_added']) > 946684800
+                        ? substr((string)$row['date_added'], 0, 10)
+                        : $today;
                     $urls[] = [
                         'loc' => $baseUrl . '/product/' . $slug,
-                        'lastmod' => $today,
+                        'lastmod' => $lm,
                         'priority' => '0.8',
                         'changefreq' => 'weekly',
+                        'images' => $imgObjs,
                     ];
                 }
             }
 
-            $half = max(500, (int)($maxProducts / 2));
-            $r2 = @mysqli_query($this->db, "SELECT gproduct_id, gproduct_name FROM garment_product WHERE TRIM(IFNULL(gproduct_name,'')) <> '' ORDER BY gproduct_id DESC LIMIT {$half}");
+            $garmentLimit = max(2000, $maxProducts);
+            $r2 = @mysqli_query($this->db, "SELECT gproduct_id, gproduct_name, gproduct_image, date_added FROM garment_product WHERE TRIM(IFNULL(gproduct_name,'')) <> '' ORDER BY gproduct_id DESC LIMIT {$garmentLimit}");
             if ($r2) {
                 while ($row = mysqli_fetch_assoc($r2)) {
-                    $slug = $slugify($row['gproduct_name'], $row['gproduct_id']);
-                    if ($slug === (string)$row['gproduct_id']) continue;
+                    $id = (int)$row['gproduct_id'];
+                    $name = trim((string)$row['gproduct_name']);
+                    $slug = $slugify($name, $id);
+                    if ($slug === (string)$id) continue;
+                    $imgs = $gImgs[$id] ?? [];
+                    $mainU = $normImg((string)($row['gproduct_image'] ?? ''));
+                    if ($mainU !== '' && !in_array($mainU, $imgs, true)) {
+                        array_unshift($imgs, $mainU);
+                    }
+                    $imgObjs = array_map(static fn($iu) => ['loc' => $iu, 'title' => $name], array_slice(array_values(array_unique($imgs)), 0, 4));
+                    $lm = !empty($row['date_added']) && strtotime((string)$row['date_added']) > 946684800
+                        ? substr((string)$row['date_added'], 0, 10)
+                        : $today;
                     $urls[] = [
                         'loc' => $baseUrl . '/product/' . $slug,
-                        'lastmod' => $today,
+                        'lastmod' => $lm,
                         'priority' => '0.8',
                         'changefreq' => 'weekly',
+                        'images' => $imgObjs,
                     ];
                 }
             }
 
-            $r3 = @mysqli_query($this->db, "SELECT id, title, link, created_at FROM blogs WHERE isPublished = 1 AND status = 1 ORDER BY id DESC LIMIT 200");
+            $r3 = @mysqli_query($this->db, "SELECT id, title, image, content, link, created_at FROM blogs WHERE isPublished = 1 AND status = 1 ORDER BY id DESC LIMIT 200");
             if ($r3) {
                 while ($row = mysqli_fetch_assoc($r3)) {
+                    $title = trim((string)($row['title'] ?? ''));
                     $slug = trim((string)($row['link'] ?? ''));
                     if ($slug === '' || str_starts_with($slug, 'http')) {
-                        $slug = $slugify($row['title'], $row['id']);
+                        $slug = $slugify($title, $row['id']);
                     } else {
                         $slug = trim($slug, '/') . '-' . $row['id'];
                     }
-                    $bLastmod = !empty($row['created_at']) ? substr((string)$row['created_at'], 0, 10) : $today;
+                    $bImg = trim((string)($row['image'] ?? ''));
+                    if ($bImg === '' && !empty($row['content']) && preg_match('/<img[^>]+src=["\']([^"\']+)["\']/i', (string)$row['content'], $bm)) {
+                        $bImg = trim($bm[1]);
+                    }
+                    $bImgUrl = $normImg($bImg);
+                    $bLastmod = !empty($row['created_at']) && strtotime((string)$row['created_at']) > 946684800
+                        ? substr((string)$row['created_at'], 0, 10)
+                        : $today;
                     $urls[] = [
                         'loc' => $baseUrl . '/blogs/' . $slug,
                         'lastmod' => $bLastmod,
                         'priority' => '0.7',
                         'changefreq' => 'weekly',
+                        'images' => $bImgUrl !== '' ? [['loc' => $bImgUrl, 'title' => $title]] : [],
                     ];
                 }
             }
         }
 
         $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
-        $xml .= "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
+        $xml .= "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:image=\"http://www.google.com/schemas/sitemap-image/1.1\">\n";
         foreach ($urls as $u) {
             $loc = htmlspecialchars($u['loc'], ENT_XML1, 'UTF-8');
             $lm = htmlspecialchars((string)($u['lastmod'] ?? $today), ENT_XML1, 'UTF-8');
@@ -1493,6 +1562,16 @@ class SeoAgentModel
             $xml .= "    <lastmod>{$lm}</lastmod>\n";
             $xml .= "    <changefreq>{$u['changefreq']}</changefreq>\n";
             $xml .= "    <priority>{$u['priority']}</priority>\n";
+            foreach ($u['images'] ?? [] as $im) {
+                $imLoc = htmlspecialchars((string)$im['loc'], ENT_XML1, 'UTF-8');
+                $imTitle = htmlspecialchars((string)($im['title'] ?? ''), ENT_XML1, 'UTF-8');
+                $xml .= "    <image:image>\n";
+                $xml .= "      <image:loc>{$imLoc}</image:loc>\n";
+                if ($imTitle !== '') {
+                    $xml .= "      <image:title>{$imTitle}</image:title>\n";
+                }
+                $xml .= "    </image:image>\n";
+            }
             $xml .= "  </url>\n";
         }
         $xml .= "</urlset>\n";
